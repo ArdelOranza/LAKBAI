@@ -68,18 +68,17 @@ b,strong{font-weight:650}
 button{cursor:pointer;font:inherit;font-weight:600;background:var(--card);color:var(--ink);border:1px solid var(--border);border-radius:999px;padding:10px 16px;transition:transform .15s ease,background .15s ease}
 button:hover{background:#F1F5F9}
 button:active{transform:scale(.97)}
-button:focus-visible,a:focus-visible,select:focus-visible,[role="button"]:focus-visible{outline:2px solid #94A3B8;outline-offset:2px}
-/* Text fields focus by darkening their own border — no coloured glow. */
-input:focus,input:focus-visible,textarea:focus,textarea:focus-visible,select:focus,select:focus-visible{outline:none;border-color:#94A3B8}
+button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,[role="button"]:focus-visible{outline:2px solid var(--primary);outline-offset:2px}
+input:focus,textarea:focus,select:focus{border-color:var(--primary)}
 button:disabled{opacity:.55;cursor:not-allowed}
 /* ── boot loading screen ─────────────────────────────────────────────────
    The session check can take up to 8 s on a hung network. This frame paints
    from a gradient immediately, fades the intro photo over it, and shows the
    same mark/wordmark as the splash so the hand-off has no layout jump. */
-.boot-loading{position:relative;flex:1;min-height:100dvh;display:flex;flex-direction:column;justify-content:flex-end;overflow:hidden;background:linear-gradient(165deg,#0B3E8F 0%,#1E63C7 38%,#DCEBFF 72%,#FFFFFF 100%)}
+.boot-loading{position:relative;min-height:0;flex:1;display:flex;flex-direction:column;justify-content:flex-end;overflow:hidden;background:linear-gradient(165deg,#0B3E8F 0%,#1E63C7 38%,#DCEBFF 72%,#FFFFFF 100%)}
 .boot-photo{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:0;animation:boot-photo-in .5s ease-out .04s forwards}
 .boot-veil{position:absolute;inset:0;background:linear-gradient(180deg,rgba(11,62,143,.25) 0%,rgba(255,255,255,0) 34%,rgba(255,255,255,.82) 68%,#FFFFFF 90%)}
-.boot-content{position:relative;z-index:1;padding:0 24px 40px;display:flex;flex-direction:column;align-items:center}
+.boot-content{position:relative;z-index:1;padding:0 24px calc(40px + var(--safe-bottom));display:flex;flex-direction:column;align-items:center}
 .boot-brand{display:flex;align-items:center;justify-content:center;gap:12px;margin-bottom:26px}
 .boot-wordmark{display:block;height:38px;width:auto}
 .boot-tagline{font-size:11px;color:var(--muted-ink);margin-top:3px}
@@ -100,7 +99,7 @@ ul,ol{padding-left:20px}
 li{margin:6px 0}
 .pane{padding:0 20px}
 /* tab screens scroll inside the fixed phone column; leave room for the floating nav */
-.screen{padding-bottom:104px}
+.screen{padding-bottom:calc(104px + var(--safe-bottom))}
 /* Home "Recommended for You": touch swipe already works; the grab cursor and
    drag state make the desktop mouse affordance obvious. Snap is disabled while
    dragging so the row follows the pointer instead of fighting it. */
@@ -138,14 +137,14 @@ li{margin:6px 0}
 .stat-card b{font-size:20px;color:var(--ink);line-height:1.1}
 .stat-card span{font-size:11px;color:var(--muted-ink);font-weight:500}
 .field{display:flex;align-items:center;gap:10px;background:#F7F9FC;border:1px solid #EDF1F7;border-radius:14px;padding:0 14px;transition:border-color .16s ease}
-.field:focus-within{border-color:#94A3B8}
+.field:focus-within{border-color:var(--primary);outline:2px solid var(--primary);outline-offset:2px}
 .field input{flex:1;border:none;background:none;padding:14px 0;box-shadow:none;min-width:0;width:100%}
 .field input:focus,.field input:focus-visible{outline:none}
 .field .fi{color:#64748B;display:grid;place-items:center}
 /* An icon that belongs to the field, not a button sitting beside it. */
 .field-btn{display:grid;place-items:center;align-self:stretch;width:30px;min-width:30px;margin:0 -8px 0 0;padding:0;border:none;border-radius:0 13px 13px 0;background:none;color:#94A3B8}
 .field-btn:hover{background:none;color:var(--ink)}
-.field-btn:focus-visible{outline:2px solid #94A3B8;outline-offset:-5px;border-radius:8px}
+.field-btn:focus-visible{outline:2px solid var(--primary);outline-offset:-5px;border-radius:8px}
 .pref-chips{display:flex;flex-wrap:wrap;gap:6px 2px}
 .pref-chip{background:none;border:none;border-radius:999px;padding:7px 11px;font-size:13.5px;color:var(--ink);font-weight:500;display:inline-flex;align-items:center;gap:6px}
 .pref-chip:hover{background:#F1F5F9}
@@ -188,6 +187,7 @@ li{margin:6px 0}
 .spot-pin:active{transform:scale(.96)}
 /* Colliding pins yield instead of stacking into an unreadable pile. */
 .spot-pin.is-hidden{opacity:0;pointer-events:none;transform:scale(.78)}
+.maplibregl-marker:has(.spot-pin.is-hidden){pointer-events:none}
 /* Google's pins are small but never hard to tap: a 40 px hit area over the
    pin head. */
 .spot-pin:not(.bubble)::before{content:'';position:absolute;left:50%;top:12px;width:40px;height:40px;transform:translate(-50%,-50%);border-radius:50%}
@@ -241,7 +241,7 @@ li{margin:6px 0}
 .spot-sheet{position:fixed;left:50%;transform:translateX(-50%);bottom:0;width:min(430px,100vw);background:#fff;border-radius:24px 24px 0 0;box-shadow:0 -12px 40px rgba(10,37,64,.22);z-index:30;max-height:86vh;display:flex;flex-direction:column;padding-bottom:calc(78px + var(--safe-bottom));overflow:hidden}
 .spot-vibe{display:inline-flex;align-items:center;gap:5px;background:var(--primary);color:#fff;border-radius:999px;padding:5px 11px;font-size:9.5px;font-weight:650;letter-spacing:.1em;text-transform:uppercase}
 .spot-name{font-family:var(--font-display)}
-.grab-btn{background:none;border:none;border-radius:0;width:100%;height:22px;padding:0;margin:0;display:grid;place-items:center;flex:0 0 22px}
+.grab-btn{background:none;border:none;border-radius:0;width:100%;height:40px;padding:0;margin:0;display:grid;place-items:center;flex:0 0 40px}
 .grab-btn::before{content:"";width:44px;height:4px;border-radius:2px;background:#DDE4EF;display:block}
 .grab-btn:hover{background:none}
 .spot-scroll{overflow-y:auto;flex:1;min-height:0;padding:0 16px 10px}
@@ -252,6 +252,7 @@ li{margin:6px 0}
 .tag{font-size:10.5px;font-weight:600;color:var(--primary);background:#EFF6FF;border-radius:999px;padding:4px 10px}
 
 /* ── add a missing place ───────────────────────────────────────────── */
+.add-place-sheet{z-index:60}
 .pin-target{position:absolute;left:50%;top:50%;transform:translate(-50%,-100%);pointer-events:none;display:grid;justify-items:center;filter:drop-shadow(0 8px 10px rgba(10,37,64,.3))}
 .pin-target-head{width:24px;height:24px;border-radius:50%;background:var(--primary);border:2px solid #fff;display:block}
 .pin-target-foot{width:0;height:0;border-left:6px solid transparent;border-right:6px solid transparent;border-top:9px solid var(--primary);margin-top:-1px}
@@ -344,22 +345,24 @@ li{margin:6px 0}
    one is a blue pill), and white place rows with a square thumb. */
 .search-head{position:sticky;top:0;z-index:10;background:#fff;display:flex;gap:9px;align-items:center;padding:14px 20px 4px}
 .search-pill{flex:1;min-width:0;display:flex;align-items:center;gap:9px;background:#fff;border:1px solid #F1F5F9;border-radius:14px;padding:7px 7px 7px 13px;box-shadow:0 8px 20px -16px rgba(15,23,42,.5)}
+.search-pill:focus-within{border-color:var(--primary);outline:2px solid var(--primary);outline-offset:2px}
 .search-input{flex:1;min-width:0;border:none;background:none;padding:6px 0;font-size:14px;border-radius:0}
+.search-input:focus,.search-input:focus-visible{outline:none}
 .search-input::placeholder{color:#64748B}
-.search-mic{width:30px;height:30px;min-width:30px;border:none;background:none;color:#64748B;display:grid;place-items:center;padding:0;border-radius:50%}
+.search-mic{width:40px;height:40px;min-width:40px;border:none;background:none;color:#64748B;display:grid;place-items:center;padding:0;border-radius:50%}
 .search-mic:hover{background:#F1F5F9;color:var(--primary)}
 .kind-row{display:flex;align-items:center;gap:10px;padding:14px 20px 4px}
 .chip-flat{border-color:transparent;background:none;color:var(--ink);font-weight:600;font-size:13.5px;padding:7px 4px}
 .chip-flat:hover{background:none;color:var(--primary)}
 .chip-flat.active{background:var(--primary);border-color:var(--primary);color:#fff;padding:7px 17px}
-.result-list{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;padding:10px 20px 28px}
+.result-list{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;padding:10px 20px calc(28px + var(--safe-bottom))}
 .result-card{display:flex;align-items:center;gap:13px;padding:10px;min-width:0;background:#fff;border:1px solid #EEF2F7;border-radius:18px;cursor:pointer;box-shadow:0 8px 20px -18px rgba(15,23,42,.55);transition:box-shadow .16s ease,transform .16s ease,border-color .16s ease}
 .result-card:hover{transform:translateY(-1px);border-color:#E3EAF3;box-shadow:0 14px 28px -20px rgba(15,23,42,.7)}
 .result-thumb{position:relative;width:84px;height:84px;flex:0 0 84px;border-radius:13px;overflow:hidden;background:#EDF1F7}
 .result-thumb img{width:100%;height:100%;object-fit:cover;display:block}
 .result-rating{position:absolute;left:6px;top:6px;display:inline-flex;align-items:center;gap:3px;background:#fff;color:var(--primary);border-radius:7px;padding:2px 6px;font-size:10px;font-weight:800;box-shadow:0 2px 6px rgba(10,37,64,.16)}
 .result-main{flex:1;min-width:0}
-.result-fee{display:block;font-size:11px;font-weight:500;color:#8B98A9;line-height:1.4}
+.result-fee{display:block;font-size:11px;font-weight:500;color:#475569;line-height:1.4}
 /* Source chip: a compact pill above the name. As a block it stretched into a
    full-width blue bar that drowned the card. */
 .result-tag{align-self:flex-start;display:inline-flex;align-items:center;gap:3px;margin:0 0 4px;padding:2px 8px 2px 6px;border-radius:999px;background:#EEF3FF;color:var(--primary);font-size:10px;font-weight:700;letter-spacing:.03em;line-height:1.6}
@@ -375,7 +378,7 @@ li{margin:6px 0}
    delivered tick, sparkle avatar, place card, and a rounded composer with
    plus / mic / send. Matches the supplied mockup. */
 .chat-screen{position:relative;flex:1;min-height:0;display:flex;flex-direction:column;overflow:hidden}
-.chat-layer{position:relative;z-index:1;flex:1;min-height:0;display:flex;flex-direction:column}
+.chat-layer{position:relative;z-index:auto;flex:1;min-height:0;display:flex;flex-direction:column}
 .chat-head{position:relative;z-index:3;display:flex;align-items:center;gap:8px;padding:10px 14px 9px;background:rgba(255,255,255,.94);backdrop-filter:blur(10px);border-bottom:1px solid #F1F5F9}
 .chat-head .icon-btn{width:36px;height:36px;min-width:36px;color:var(--ink)}
 .chat-head .h-brand{flex:1;min-width:0;display:flex;align-items:center;justify-content:center;gap:9px}
@@ -428,8 +431,8 @@ li{margin:6px 0}
 .chat-saved-go{display:flex;align-items:center;justify-content:center;gap:7px;width:100%;margin-top:10px;min-height:44px;border:none;border-radius:999px;background:var(--primary);color:#fff;font-size:13.5px;font-weight:700}
 .chat-saved-go:hover{background:var(--primary-strong)}
 
-.chat-results-eyebrow{display:flex;align-items:baseline;gap:5px;margin:12px 2px 7px;font-size:10px;font-weight:600;letter-spacing:.13em;text-transform:uppercase;color:#94A3B8}
-.chat-results-eyebrow i{font-style:normal;font-weight:600;letter-spacing:.06em;color:#B6C1D0}
+.chat-results-eyebrow{display:flex;align-items:baseline;gap:5px;margin:12px 2px 7px;font-size:10px;font-weight:600;letter-spacing:.13em;text-transform:uppercase;color:#475569}
+.chat-results-eyebrow i{font-style:normal;font-weight:600;letter-spacing:.06em;color:#64748B}
 
 .chat-results{width:100%;background:#fff;border:1px solid #E8EDF4;border-radius:16px;overflow:hidden}
 
@@ -454,7 +457,7 @@ li{margin:6px 0}
 .chat-hero-save:hover{background:var(--primary-strong)}
 .chat-hero-save:disabled{background:#ECF8F0;color:#15803D;opacity:1}
 
-.chat-row{display:grid;grid-template-columns:54px minmax(0,1fr) 32px;align-items:center;gap:11px;padding:10px 12px;border-top:1px solid #F1F5F9;cursor:pointer}
+.chat-row{display:grid;grid-template-columns:54px minmax(0,1fr) 40px;align-items:center;gap:11px;padding:10px 12px;border-top:1px solid #F1F5F9;cursor:pointer}
 .chat-row:hover{background:#FAFBFD}
 .chat-row:active{background:#F5F8FC}
 .chat-row-media{position:relative;width:54px;height:54px;border-radius:9px;overflow:hidden;background:#EDF1F7;display:grid;place-items:center}
@@ -462,14 +465,16 @@ li{margin:6px 0}
 .chat-row-body{min-width:0}
 .chat-row-name{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;font-size:13.5px;font-weight:600;letter-spacing:-.15px;line-height:1.3;color:var(--ink)}
 .chat-row-sub{display:block;margin-top:3px;font-size:11px;font-weight:500;color:#64748B;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums}
-.chat-row-save{display:grid;place-items:center;width:32px;height:32px;padding:0;border:1px solid #E2E8F0;border-radius:9px;background:#fff;color:#64748B}
+.chat-row-save{display:grid;place-items:center;width:40px;height:40px;padding:0;border:1px solid #E2E8F0;border-radius:9px;background:#fff;color:#64748B}
 .chat-row-save:hover{border-color:#CFE2FB;background:#F5F9FF;color:var(--primary)}
 .chat-row-save:disabled{border-color:#D7EDDD;background:#ECF8F0;color:#15803D;opacity:1}
 
 .chat-show-more{display:flex;align-items:center;justify-content:center;gap:4px;width:100%;margin-top:6px;padding:8px;border:none;background:none;color:var(--primary);font-size:12.5px;font-weight:600}
-.composer{position:relative;z-index:2;padding:8px 16px calc(84px + var(--safe-bottom));background:linear-gradient(to bottom,rgba(255,255,255,0),#fff 38%)}
+.composer{position:relative;z-index:25;padding:8px 16px calc(84px + var(--safe-bottom));background:linear-gradient(to bottom,rgba(255,255,255,0),#fff 38%)}
 .composer-pill{display:flex;align-items:center;gap:4px;background:#fff;border:1px solid #E7EDF6;border-radius:999px;padding:5px 5px 5px 6px;box-shadow:0 10px 26px -18px rgba(15,23,42,.55)}
+.composer-pill:focus-within{border-color:var(--primary);outline:2px solid var(--primary);outline-offset:2px}
 .composer-pill .c-input{flex:1;min-width:0;border:none;background:none;padding:8px 2px;font-size:13.5px;border-radius:0}
+.composer-pill .c-input:focus,.composer-pill .c-input:focus-visible{outline:none}
 .c-icon{width:34px;height:34px;min-width:34px;border:none;background:none;color:#64748B;border-radius:50%;display:grid;place-items:center;padding:0}
 .c-icon:hover{background:#F1F5F9;color:var(--primary)}
 .c-send{width:38px;height:38px;min-width:38px;border:none;border-radius:50%;background:var(--primary);color:#fff;display:grid;place-items:center;padding:0}
@@ -490,19 +495,20 @@ li{margin:6px 0}
 .quick-action{display:inline-flex;align-items:center;gap:5px;max-width:100%;border:1px solid #E7EDF6;background:#fff;border-radius:999px;padding:5px 9px;font-size:11.5px;font-weight:600;color:#475569;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .quick-action:hover{background:#F4F8FF;color:var(--primary);border-color:#D6E4FF}
 .quick-action svg{flex:0 0 auto}
-.starters{position:absolute;left:16px;right:16px;bottom:calc(100% - 6px);background:#fff;border:1px solid #EDF1F7;border-radius:14px;padding:6px;box-shadow:0 18px 38px -20px rgba(10,37,64,.45);z-index:5}
+.starters{position:absolute;left:16px;right:16px;bottom:calc(100% - 6px);background:#fff;border:1px solid #EDF1F7;border-radius:14px;padding:6px;box-shadow:0 18px 38px -20px rgba(10,37,64,.45);z-index:25}
 .starters button{display:block;width:100%;text-align:left;border:none;background:none;border-radius:9px;padding:10px 11px;font-size:13px;font-weight:500;color:var(--ink)}
 .starters button:hover{background:#F4F8FF;color:var(--primary)}
-.chat-menu{position:absolute;right:14px;top:58px;z-index:22;min-width:200px;background:#fff;border:1px solid #EDF1F7;border-radius:14px;padding:6px;box-shadow:0 18px 38px -18px rgba(10,37,64,.42)}
+.chat-menu{position:absolute;right:14px;top:58px;z-index:51;min-width:200px;background:#fff;border:1px solid #EDF1F7;border-radius:14px;padding:6px;box-shadow:0 18px 38px -18px rgba(10,37,64,.42)}
 .chat-menu button{display:flex;align-items:center;gap:10px;width:100%;border:none;background:none;border-radius:9px;padding:10px 11px;font-size:13.5px;font-weight:600;color:var(--ink);text-align:left}
 .chat-menu button:hover{background:#F4F8FF;color:var(--primary)}
-.menu-scrim{position:fixed;inset:0;z-index:21;border:none;background:transparent;padding:0;border-radius:0}
+.menu-scrim{position:fixed;inset:0;z-index:50;border:none;background:transparent;padding:0;border-radius:0}
+.menu-scrim:active{transform:none}
 
 @media (prefers-reduced-motion: reduce){*{animation:none!important;transition:none!important}}
 
 /* iOS Safari auto-zooms the page when a field smaller than 16px is focused.
    Sizing form controls at 16px on touch devices removes that jolt entirely. */
-@media (pointer:coarse){input,select,textarea{font-size:16px}}
+@media (pointer:coarse){.search-input,.composer-pill .c-input,input,select,textarea{font-size:16px!important}}
 
 @theme inline {
   --font-heading:var(--font-display);
@@ -630,7 +636,7 @@ li{margin:6px 0}
 .nav-eta{display:flex;flex-direction:column;gap:1px;min-width:0}
 .nav-eta b{font-size:20px;line-height:1.2;letter-spacing:-.02em;font-weight:700;color:var(--ink)}
 .nav-eta span{font-size:12.5px;font-weight:500;color:var(--muted-ink);font-variant-numeric:tabular-nums;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.nav-close{flex:0 0 32px;width:32px;height:32px;border-radius:50%;border:none;background:transparent;color:var(--muted-ink);display:grid;place-items:center;padding:0;margin-right:-6px}
+.nav-close{flex:0 0 40px;width:40px;height:40px;border-radius:50%;border:none;background:transparent;color:var(--muted-ink);display:grid;place-items:center;padding:0;margin-right:-6px}
 .nav-close:hover{background:#F1F5F9;color:var(--ink)}
 .nav-close:focus-visible{outline:2px solid var(--primary);outline-offset:2px}
 .nav-copy{margin:12px 0 2px;font-size:13px;line-height:1.5;color:var(--muted-ink)}
@@ -652,3 +658,5 @@ li{margin:6px 0}
 .route-end{display:block;filter:drop-shadow(0 3px 4px rgba(15,23,42,.32))}
 .spin{animation:spin 1s linear infinite}
 @keyframes spin{to{transform:rotate(360deg)}}
+
+.maplibregl-ctrl button{padding:0;border-radius:0}

@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 // U14-B: searching anything (falls, markets, headlands) must surface Mapbox
-// discoveries when the dataset answer is thin — and never break when AI fails.
+// discoveries when the dataset answer is thin, and never break when AI fails.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import React from 'react';
 import { createRoot } from 'react-dom/client';
@@ -65,6 +65,7 @@ describe('SearchResults Mapbox discovery merge', () => {
     expect(discoverRowsDom.length).toBe(2);
     expect(h.container.textContent).toContain('Balingasay Headland');
     expect(h.container.textContent).toContain('Dataset Beach');
+    await h.unmount();
   });
 
   it('a rich dataset answer still merges live Mapbox finds (dynamic, not static)', async () => {
@@ -76,7 +77,7 @@ describe('SearchResults Mapbox discovery merge', () => {
     await h.unmount();
   });
 
-  it('AI failure no longer blanks the search — discovery still fills the list', async () => {
+  it('AI failure no longer blanks the search: discovery still fills the list', async () => {
     recommend.mockImplementation(async () => { throw new Error('AI down'); });
     const h = await mount('falls');
     const rows = h.container.querySelectorAll('[data-testid="discover-row"]');

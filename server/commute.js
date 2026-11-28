@@ -1,12 +1,12 @@
 // Commuting answers (provincial buses to/from Pangasinan) are grounded in one
 // committed LTFRB file: terminal list, town KM markers, the
-// 5–600 km fare matrix and the published operator rates.
+// 5-600 km fare matrix and the published operator rates.
 //
 // The model never does the arithmetic. `fareFor()` applies the file's own
 // formulas and rounds to the nearest ₱0.25, `fareFacts()` picks the rows that
 // match the question, and `fareAnswer()` renders a deterministic reply. The
 // chat layer may rephrase the facts, but every figure it prints has to come
-// from here — same rule the place records follow.
+// from here - same rule the place records follow.
 const DATA = require('./data/ltfrb-pangasinan-bus-fares.json');
 const { unitFigures } = require('./figures.js');
 
@@ -16,8 +16,16 @@ const TERMINALS = DATA.luzon_terminals_going_to_pangasinan;
 const ROUTES = DATA.precalculated_origin_to_pangasinan_routes;
 const SOLID_NORTH = DATA.operator_published_fare_tables.solid_north_transit;
 
-const EFFECTIVE = '28 Sep 2026';
-const DISCLAIMER = `Fares are the LTFRB provincial bus guide effective ${EFFECTIVE} (dataset ${META.version}), not live ticket prices — operators may add authorised expressway tolls, and prices can change. Students, senior citizens and PWDs get at least 20% off every day (LTFRB MC 2017-024). Confirm with the conductor or LTFRB hotline 1342.`;
+function formatEffectiveDate(iso){
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(iso || '').trim());
+  if (!m) return String(iso || '');
+  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const month = months[Number(m[2]) - 1];
+  return month ? `${Number(m[3])} ${month} ${m[1]}` : String(iso);
+}
+
+const EFFECTIVE = formatEffectiveDate(META.effective_date_ltfrb);
+const DISCLAIMER = `Fares are the LTFRB provincial bus guide effective ${EFFECTIVE} (dataset ${META.version}), not live ticket prices - operators may add authorised expressway tolls, and prices can change. Students, senior citizens and PWDs get at least 20% off every day (LTFRB MC 2017-024). Confirm with the conductor or LTFRB hotline 1342.`;
 
 /** Rounded to the nearest 25 centavos, exactly as the file's formulas require. */
 const round25 = v => Math.round(v * 4) / 4;
@@ -33,10 +41,16 @@ function fareFor(distanceKm){
   };
 }
 
-const COMMUTE_WORDS = /\b(fare|fares|pamasahe|magkano|bus|buses|terminal|terminals|aircon|deluxe|ordinary|sakay|sumakay|biyahe|commute|papunta|pupunta|pwd|senior|student|ticket|tickets|operator|operators|solid north|victory liner|five star|dagupan bus)\b/i;
+const COMMUTE_WORDS = /\b(fare|fares|pamasahe|bus|buses|terminal|terminals|aircon|deluxe|ordinary|sakay|sumakay|biyahe|commute|papunta|pupunta|operator|operators|solid north|victory liner|five star|dagupan bus|jeep|jeepney|tricycle|trike|pedicab|multicab|uv express)\b/i;
+const GENERIC_FARE_WORDS = /\b(magkano|magkanu|mag kano|ticket|tickets|senior|pwd|student)\b/i;
+const TRANSPORT_CONTEXT = /\b(bus|buses|terminal|terminals|fare|fares|pamasahe|sakay|sumakay|biyahe|commute|ride|papunta|pupunta|jeep|jeepney|tricycle|trike|pedicab|multicab|uv express|shuttle|cubao|pitx|pasay|avenida|sampaloc|monumento|dau|clark|manila|luneta|baguio|ltfrb|conductor|solid north|victory liner|five star|dagupan bus|aircon|deluxe|ordinary)\b/i;
 
 function isCommuteQuestion(text){
-  return COMMUTE_WORDS.test(String(text || ''));
+  const s = String(text || '');
+  if (COMMUTE_WORDS.test(s)) return true;
+  if (!GENERIC_FARE_WORDS.test(s)) return false;
+  if (TRANSPORT_CONTEXT.test(s)) return true;
+  return Boolean(townFor(s)) && /\b(from|galing|mula|pa-)\b/i.test(s);
 }
 
 const clean = s => String(s || '')
@@ -54,9 +68,12 @@ function baseName(name){
 const nameVariants = name => {
   const base = baseName(name);
   const out = new Set([base, clean(name)]);
-  // A traveler types "Sta. Barbara", the file says "Santa Barbara".
-  if (/\bsta\b/.test(base)) out.add(base.replace(/\bsta\b/, 'santa'));
-  if (/\bsto\b/.test(base)) out.add(base.replace(/\bsto\b/, 'santo'));
+  // Support both abbreviated and full saint prefixes ("Sta. Barbara" <-> "Santa Barbara",
+  // "Sto. Tomas" <-> "Santo Tomas").
+  if (/\bsta\b/.test(base)) out.add(base.replace(/\bsta\b/g, 'santa'));
+  if (/\bsanta\b/.test(base)) out.add(base.replace(/\bsanta\b/g, 'sta'));
+  if (/\bsto\b/.test(base)) out.add(base.replace(/\bsto\b/g, 'santo'));
+  if (/\bsanto\b/.test(base)) out.add(base.replace(/\bsanto\b/g, 'sto'));
   return [...out].filter(Boolean);
 };
 
@@ -111,7 +128,7 @@ function terminalsForTown(town){
 
 function operatorsFor(town, origin){
   const base = baseName(town.name);
-  // Only operators at the terminals of the origin the traveler named — a list
+  // Only operators at the terminals of the origin the traveler named - a list
   // of every operator in Luzon is noise, and half of them never reach this town.
   const rows = TERMINALS
     .filter(t => !t.terminal_id.startsWith('PANG-TERM'))
@@ -169,7 +186,7 @@ function fromManilaFor(town){
  */
 function fareFacts(message){
   const text = String(message || '');
-  // A pure jeepney/tricycle question is a different dataset — the bus file has
+  // A pure jeepney/tricycle question is a different dataset - the bus file has
   // no answer for it, so say so instead of quoting a provincial bus fare.
   const localOnly = /\b(jeep|jeepney|tricycle|trike|pedicab|multicab|uv express|shuttle)\b/i.test(text)
     && !/\b(bus|buses|aircon|deluxe|terminal|solid north|victory liner|five star|dagupan bus)\b/i.test(text);
@@ -227,10 +244,10 @@ function lineFor(label, f){
 
 function factsText(facts){
   const lines = [`FARE FACTS (LTFRB provincial bus guide effective ${EFFECTIVE}, dataset ${META.version}):`];
-  lines.push(`Destination: ${facts.town.name}, Pangasinan — KM ${facts.town.km} from Luneta (KM 0, Manila)${facts.town.highway ? ` via ${facts.town.highway}` : ''}.`);
+  lines.push(`Destination: ${facts.town.name}, Pangasinan - KM ${facts.town.km} from Luneta (KM 0, Manila)${facts.town.highway ? ` via ${facts.town.highway}` : ''}.`);
   if (facts.town.terminals.length) lines.push(`Arrival terminals: ${facts.town.terminals.join('; ')}.`);
   if (facts.origin) lines.push(`Origin used: ${facts.origin.name}.`);
-  if (facts.distanceKm && facts.fares){
+  if (Number.isFinite(facts.distanceKm) && facts.fares){
     lines.push(`Road distance from ${facts.origin ? facts.origin.name : 'Manila'}${facts.corridor ? ` (${facts.corridor})` : ''}: ${facts.distanceKm} km.`);
     lines.push('LTFRB fares for that distance:');
     lines.push(`- ${lineFor('Ordinary', facts.fares.ordinary)}`);
@@ -250,7 +267,7 @@ function factsText(facts){
     const bits = [`${money(p.regular)} regular`];
     if (Number.isFinite(p.standard)) bits.push(`${money(p.standard)} standard deluxe`);
     if (Number.isFinite(p.luxury)) bits.push(`${money(p.luxury)} luxury`);
-    lines.push(`Published operator rate — ${p.route}: ${bits.join(', ')}.`);
+    lines.push(`Published operator rate - ${p.route}: ${bits.join(', ')}.`);
   }
   lines.push(`Do not invent any other figure, travel time or terminal. Local jeepney/tricycle/UV Express fares are NOT in this file.`);
   return lines.join('\n');
@@ -260,24 +277,24 @@ function factsText(facts){
 function fareAnswer(facts){
   if (!facts) return localRidesNote();
   const out = [];
-  out.push(`${facts.town.name} is at KM ${facts.town.km} from Luneta (KM 0, Manila)${facts.origin ? `, about ${facts.distanceKm} km from ${facts.origin.name}` : ''}.`);
+  out.push(`${facts.town.name} is at KM ${facts.town.km} from Luneta (KM 0, Manila)${facts.origin && Number.isFinite(facts.distanceKm) ? `, about ${facts.distanceKm} km from ${facts.origin.name}` : ''}.`);
   if (facts.fares){
     out.push('', `**LTFRB fares from ${facts.origin ? facts.origin.name : 'Manila'}**`);
-    out.push(`- Ordinary — ${money(facts.fares.ordinary.regular)} regular / ${money(facts.fares.ordinary.discounted)} student, senior, PWD`);
-    out.push(`- Regular aircon — ${money(facts.fares.aircon.regular)} / ${money(facts.fares.aircon.discounted)}`);
-    out.push(`- Deluxe — ${money(facts.fares.deluxe.regular)} / ${money(facts.fares.deluxe.discounted)}`);
+    out.push(`- Ordinary - ${money(facts.fares.ordinary.regular)} regular / ${money(facts.fares.ordinary.discounted)} student, senior, PWD`);
+    out.push(`- Regular aircon - ${money(facts.fares.aircon.regular)} / ${money(facts.fares.aircon.discounted)}`);
+    out.push(`- Deluxe - ${money(facts.fares.deluxe.regular)} / ${money(facts.fares.deluxe.discounted)}`);
   }
   if (facts.fromManila){
     out.push('', `**From Manila (KM 0, ${facts.fromManila.distanceKm} km)**`);
-    out.push(`- Ordinary — ${money(facts.fromManila.fares.ordinary.regular)} / ${money(facts.fromManila.fares.ordinary.discounted)}`);
-    out.push(`- Regular aircon — ${money(facts.fromManila.fares.aircon.regular)} / ${money(facts.fromManila.fares.aircon.discounted)}`);
-    out.push(`- Deluxe — ${money(facts.fromManila.fares.deluxe.regular)} / ${money(facts.fromManila.fares.deluxe.discounted)}`);
+    out.push(`- Ordinary - ${money(facts.fromManila.fares.ordinary.regular)} / ${money(facts.fromManila.fares.ordinary.discounted)}`);
+    out.push(`- Regular aircon - ${money(facts.fromManila.fares.aircon.regular)} / ${money(facts.fromManila.fares.aircon.discounted)}`);
+    out.push(`- Deluxe - ${money(facts.fromManila.fares.deluxe.regular)} / ${money(facts.fromManila.fares.deluxe.discounted)}`);
   }
   for (const p of facts.published){
     const bits = [`${money(p.regular)} regular`];
     if (Number.isFinite(p.standard)) bits.push(`${money(p.standard)} standard deluxe`);
     if (Number.isFinite(p.luxury)) bits.push(`${money(p.luxury)} luxury`);
-    out.push('', `**Published operator rate — ${p.route}**: ${bits.join(', ')}.`);
+    out.push('', `**Published operator rate - ${p.route}**: ${bits.join(', ')}.`);
   }
   if (facts.operators.length) out.push('', `You can ride with ${facts.operators.join(', ')}.`);
   if (facts.town.terminals.length) out.push(`Terminal: ${facts.town.terminals.join('; ')}.`);
@@ -286,14 +303,14 @@ function fareAnswer(facts){
 }
 
 function localRidesNote(){
-  return `Jeepney, tricycle and UV Express fares are not in this verified file, so I can't quote them — ask a local operator or confirm with LTFRB hotline 1342. For provincial buses, just tell me your origin and destination town.`;
+  return `Jeepney, tricycle and UV Express fares are not in this verified file, so I can't quote them - ask a local operator or confirm with LTFRB hotline 1342. For provincial buses, just tell me your origin and destination town.`;
 }
 
 /** Honest reply for a commuting question the file cannot answer. */
 function outOfScopeNote(message){
   const local = /\b(jeep|jeepney|tricycle|trike|pedicab|multicab|uv express|shuttle)\b/i.test(String(message || ''));
   if (local) return localRidesNote();
-  return `That route isn't in the LTFRB file I have, so I can't quote a verified fare. The file covers provincial buses between Luzon terminals and Pangasinan towns — name the Pangasinan town you're heading to, or confirm with LTFRB hotline 1342.`;
+  return `That route isn't in the LTFRB file I have, so I can't quote a verified fare. The file covers provincial buses between Luzon terminals and Pangasinan towns - name the Pangasinan town you're heading to, or confirm with LTFRB hotline 1342.`;
 }
 
 // --- the prose is checked too ---------------------------------------------

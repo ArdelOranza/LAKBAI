@@ -17,12 +17,15 @@ vi.mock('../AuthContext.jsx', () => ({
 }));
 vi.mock('../api.js', () => ({
   recommend: vi.fn(async () => ({ places: [photoless()] })),
+  itineraryFromSaved: vi.fn(async () => ({})),
 }));
 vi.mock('../store.js', () => ({
   listFavorites: vi.fn(async () => ({ data: [photoless({ id: 'fav-1', place_id: 'fav-1' })] })),
   removeFavorite: vi.fn(async () => ({})),
   saveFavorite: vi.fn(async () => ({})),
   listPlaceReviews: vi.fn(async () => []),
+  postReview: vi.fn(async () => ({})),
+  flushOutbox: vi.fn(async () => {}),
 }));
 vi.mock('../App.jsx', () => ({ FALLBACK_CENTER: { lng: 120.23, lat: 16.03 } }));
 vi.mock('../spots.js', () => ({

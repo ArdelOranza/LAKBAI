@@ -6,10 +6,12 @@ import { friendlyAuthError } from './authErrors.js';
  * Google refuses OAuth inside a WebView, so the only path that stays in the app
  * is: ask Supabase for the authorize URL (no redirect), open it in a Chrome
  * Custom Tab, and let Android hand the result back through our own scheme. The
- * session is then minted in the WebView's storage — the website is never part
+ * session is then minted in the WebView's storage; the website is never part
  * of the flow, so there is nothing to "redirect" to.
  */
 export const NATIVE_REDIRECT = 'com.lakbai.app://auth-callback';
+
+const handledCallbackUrls = new Set();
 
 export function isNativeApp(){
   return typeof window !== 'undefined' && !!window.Capacitor?.isNativePlatform?.();
@@ -18,7 +20,7 @@ export function isNativeApp(){
 /**
  * Where Supabase should send the traveler after an emailed action.
  *
- * Inside the APK the page origin is `https://localhost` — a mailbox cannot open
+ * Inside the APK the page origin is `https://localhost`; a mailbox cannot open
  * it, so a confirmation or reset link pointed there lands in a browser and the
  * app stays signed out. The link has to come back through the app's own scheme;
  * the callback listener then mints the session in the app's storage.
@@ -39,7 +41,7 @@ export function isAuthCallback(url){
 
 /** Start Google OAuth without navigating the WebView away from the app. */
 export async function startGoogleSignIn(supabase){
-  if (!supabase) return { error: 'Auth not configured — add Supabase keys to .env.' };
+  if (!supabase) return { error: 'Auth not configured. Add Supabase keys to .env.' };
   const { data, error } = await supabase.auth.signInWithOAuth({
     provider: 'google',
     options: {
@@ -70,18 +72,22 @@ export async function completeNativeAuth(url, supabase, { onRecovery } = {}){
   try { await Browser.close(); } catch { /* tab already gone */ }
 
   const hash = new URLSearchParams(parsed.hash.replace(/^#/, ''));
-  const denied = parsed.searchParams.get('error_description') || hash.get('error_description') || parsed.searchParams.get('error');
+  const denied = parsed.searchParams.get('error_description') || hash.get('error_description') || parsed.searchParams.get('error') || hash.get('error');
   if (denied) return { handled: true, error: friendlyAuthError(String(denied).replace(/\+/g, ' ')) || 'Google sign-in was cancelled.' };
 
   // A reset link mints a real session. Tell the app *before* the exchange so the
-  // signed-in screens never paint — the traveler must set a new password first.
+  // signed-in screens never paint; the traveler must set a new password first.
   const recovery = (hash.get('type') || parsed.searchParams.get('type')) === 'recovery';
   if (recovery) onRecovery?.();
 
   const code = parsed.searchParams.get('code');
   if (code){
-    const { error } = await supabase.auth.exchangeCodeForSession(code);
-    return { handled: true, recovery, error: error ? friendlyAuthError(String(error.message || error)) : null };
+    try {
+      const { error } = await supabase.auth.exchangeCodeForSession(code);
+      return { handled: true, recovery, error: error ? friendlyAuthError(String(error.message || error)) : null };
+    } catch (e) {
+      return { handled: true, recovery, error: friendlyAuthError(String(e?.message || e)) };
+    }
   }
 
   // Implicit-flow links carry the token in the fragment. Accepting one would
@@ -102,11 +108,20 @@ export async function listenForAuthCallback(supabase, onResult, hooks = {}){
   if (!isNativeApp() || !supabase) return () => {};
   const { App } = await import('@capacitor/app');
   const run = async url => {
-    const res = await completeNativeAuth(url, supabase, hooks);
-    if (res.handled) onResult?.(res);
+    const key = String(url || '');
+    if (!key || !isAuthCallback(key) || handledCallbackUrls.has(key)) return;
+    handledCallbackUrls.add(key);
+    try {
+      const res = await completeNativeAuth(key, supabase, hooks);
+      if (res?.error) handledCallbackUrls.delete(key);
+      if (res.handled) onResult?.(res);
+    } catch (e) {
+      handledCallbackUrls.delete(key);
+      throw e;
+    }
   };
   const handle = await App.addListener('appUrlOpen', async ({ url }) => {
-    try { await run(url); } catch { /* malformed link — stay signed out */ }
+    try { await run(url); } catch { /* malformed link: stay signed out */ }
   });
   // Cold start: the app was launched by the callback itself.
   try {

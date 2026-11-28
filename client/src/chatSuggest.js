@@ -25,7 +25,11 @@ export function suggestionsFor({ lastAi } = {}){
 
   const card = lastAi?.cards?.[0];
   if (card && card.name){
-    add({ id: 'plan', label: 'Plan a day here', send: 'Plan a day trip to ' + card.name });
+    if (lastAi?.intent === 'plan'){
+      add({ id: 'food', label: 'Where to eat nearby', send: 'Where should I eat near ' + card.name + '?' });
+    } else {
+      add({ id: 'plan', label: 'Plan a day here', send: 'Plan a day trip to ' + card.name });
+    }
   }
 
   add(DEFAULT);

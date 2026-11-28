@@ -5,11 +5,11 @@ import { createRoot } from 'react-dom/client';
 import PullToRefresh from './PullToRefresh.jsx';
 
 // happy-dom lacks a real TouchEvent; a plain Event with `touches` is enough for
-// the handler, which only reads touches[0].clientY.
+// the handler, which reads touches[0].clientX and touches[0].clientY.
 function touch(type, y){
   const e = new window.Event(type, { bubbles: true, cancelable: true });
-  e.touches = (type === 'touchend' || type === 'touchcancel') ? [] : [{ clientY: y }];
-  e.changedTouches = [{ clientY: y }];
+  e.touches = (type === 'touchend' || type === 'touchcancel') ? [] : [{ clientX: 0, clientY: y }];
+  e.changedTouches = [{ clientX: 0, clientY: y }];
   return e;
 }
 
@@ -51,7 +51,7 @@ describe('PullToRefresh', () => {
     await h.unmount();
   });
 
-  it('is inert when disabled — the screen opts out of the gesture', async () => {
+  it('is inert when disabled - the screen opts out of the gesture', async () => {
     const onRefresh = vi.fn(async () => {});
     const h = await mount({ onRefresh, enabled: false });
     expect(h.container.querySelector('.ptr-wrap')).toBeNull();

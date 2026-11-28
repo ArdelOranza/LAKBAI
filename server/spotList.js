@@ -7,6 +7,7 @@
 // catalogue, it does not take the map down with it.
 const adminStore = require('./adminSpots.js');
 const community = require('./communityPlaces.js');
+const { inBox } = require('./places.js');
 
 function createSpotList({ listCurated = () => adminStore.listSpots(), approved = () => community.approvedSpots() } = {}){
   async function listSpots(){
@@ -22,8 +23,10 @@ function createSpotList({ listCurated = () => adminStore.listSpots(), approved =
       // cost travellers the 81 spots they already had.
       return curated;
     }
-    const community = (Array.isArray(extra) ? extra : []).filter(s => s && s.id && Number.isFinite(s.lat) && Number.isFinite(s.lng));
-    return community.length ? [...curated, ...community] : curated;
+    const communitySpots = (Array.isArray(extra) ? extra : []).filter(
+      s => s && s.id && Number.isFinite(s.lat) && Number.isFinite(s.lng) && inBox(s.lng, s.lat)
+    );
+    return communitySpots.length ? [...curated, ...communitySpots] : curated;
   }
   return { listSpots };
 }

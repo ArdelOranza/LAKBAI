@@ -10,10 +10,18 @@
 const DIRECTIONS_BASE = 'https://api.mapbox.com/directions/v5/mapbox/driving-traffic';
 // Re-opening the same place within a session must not bill Mapbox twice.
 const CACHE_TTL_MS = 5 * 60 * 1000;
+const FETCH_TIMEOUT_MS = 15000;
 const cache = new Map();
 
 function validPoint(p){
-  return p && Number.isFinite(Number(p.lng)) && Number.isFinite(Number(p.lat));
+  if (!p) return false;
+  if (p.lng === null || p.lng === '' || p.lng === undefined) return false;
+  if (p.lat === null || p.lat === '' || p.lat === undefined) return false;
+  const lng = Number(p.lng);
+  const lat = Number(p.lat);
+  return Number.isFinite(lng) && Number.isFinite(lat)
+    && lng >= -180 && lng <= 180
+    && lat >= -90 && lat <= 90;
 }
 
 function cacheKey(from, to){
@@ -44,7 +52,7 @@ export function directionsUrl({ from, to, token } = {}){
  */
 export function normalizeRoute(body){
   const route = body && Array.isArray(body.routes) ? body.routes[0] : null;
-  if (!route || !route.geometry || !Array.isArray(route.geometry.coordinates)) return null;
+  if (!route || !route.geometry || !Array.isArray(route.geometry.coordinates) || route.geometry.coordinates.length < 2) return null;
   const steps = (route.legs || [])
     .flatMap(leg => leg.steps || [])
     .map(step => ({
@@ -70,9 +78,17 @@ export async function fetchRoute({ from, to, token, signal } = {}){
   const hit = cache.get(key);
   if (hit && Date.now() - hit.at < CACHE_TTL_MS) return hit.route;
 
+  const timeoutSignal = typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
+    ? AbortSignal.timeout(FETCH_TIMEOUT_MS)
+    : null;
+  let reqSignal = signal || timeoutSignal || undefined;
+  if (signal && timeoutSignal && typeof AbortSignal.any === 'function') {
+    reqSignal = AbortSignal.any([signal, timeoutSignal]);
+  }
+
   let res;
   try {
-    res = await fetch(url, { signal });
+    res = await fetch(url, { signal: reqSignal });
   } catch (e) {
     if (e?.name === 'AbortError') throw e;
     throw new Error('Could not get a route — check your connection and try again.');
@@ -92,7 +108,8 @@ export function clearRouteCache(){ cache.clear(); }
 export function routeDistanceLabel(meters){
   const m = Number(meters);
   if (!Number.isFinite(m)) return '';
-  return m < 1000 ? `${Math.round(m)} m` : `${(m / 1000).toFixed(1)} km`;
+  const rounded = Math.round(m);
+  return rounded < 1000 ? `${rounded} m` : `${(m / 1000).toFixed(1)} km`;
 }
 
 export function routeDurationLabel(seconds){

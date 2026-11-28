@@ -73,14 +73,14 @@ const TOWN_CENTERS = {
   umingan: { lat: 15.9289, lng: 120.8389 },
   rosales: { lat: 15.9526, lng: 120.6346 },
   villasis: { lat: 15.9000, lng: 120.5889 },
-  'san quintin': { lat: 15.9844, lng: 120.5900 },
+  'san quintin': { lat: 15.9842, lng: 120.8153 },
   // Western & coastal towns (from the 150-spot file) — anchors so a short
   // plus code can be decoded for every mapped town, not just the 12 above.
   'alaminos city': { lat: 16.1540, lng: 119.9760 },
   bolinao: { lat: 16.3850, lng: 119.9060 },
   burgos: { lat: 15.9970, lng: 119.8260 },
   dasol: { lat: 16.0260, lng: 119.9230 },
-  anda: { lat: 16.2930, lng: 119.7780 },
+  anda: { lat: 16.2897, lng: 119.9489 },
   agno: { lat: 16.1250, lng: 119.8060 },
   bani: { lat: 16.1920, lng: 119.8640 },
   mabini: { lat: 16.1160, lng: 119.9400 },
@@ -91,12 +91,12 @@ const TOWN_CENTERS = {
   calasiao: { lat: 16.0440, lng: 120.2790 },
   'san fabian': { lat: 16.2000, lng: 120.3470 },
   binmaley: { lat: 16.0250, lng: 120.1950 },
-  bugallon: { lat: 16.1660, lng: 120.1770 },
-  aguilar: { lat: 16.2120, lng: 120.1300 },
+  bugallon: { lat: 15.9553, lng: 120.2144 },
+  aguilar: { lat: 15.8894, lng: 120.2389 },
   mangatarem: { lat: 15.7900, lng: 120.2900 },
   infanta: { lat: 15.8270, lng: 119.9140 },
-  urbiztondo: { lat: 15.8020, lng: 119.9730 },
-  labrador: { lat: 15.7880, lng: 120.1370 },
+  urbiztondo: { lat: 15.8228, lng: 120.3292 },
+  labrador: { lat: 16.0267, lng: 120.1444 },
   'san jacinto': { lat: 16.1070, lng: 120.3230 },
   'santa barbara': { lat: 15.9640, lng: 120.3980 },
   malasiqui: { lat: 15.9040, lng: 120.3590 },
@@ -104,12 +104,14 @@ const TOWN_CENTERS = {
   binalonan: { lat: 16.0610, lng: 120.5610 },
   pozorrubio: { lat: 16.1180, lng: 120.5520 },
   laoac: { lat: 16.0360, lng: 120.5280 },
-  bautista: { lat: 16.0430, lng: 120.5200 },
-  alcala: { lat: 16.0360, lng: 120.5380 },
+  bautista: { lat: 15.8108, lng: 120.4756 },
+  alcala: { lat: 15.8472, lng: 120.5222 },
   'santo tomas': { lat: 16.0060, lng: 120.6380 },
   asingan: { lat: 16.0120, lng: 120.6580 },
   'san manuel': { lat: 16.0550, lng: 120.6650 },
   mangaldan: { lat: 16.0630, lng: 120.3440 },
+  'santa maria': { lat: 15.9806, lng: 120.7003 },
+  basista: { lat: 15.8531, lng: 120.3994 },
 };
 
 let townCenters = null;
@@ -384,7 +386,8 @@ function normalize(raw, index, kind = '', fileTag = ''){
   const town = stripPlaceIds(str(raw.municipality || raw.town || raw.city || raw.locality || raw.municipality_or_city || (typeof raw.location === 'string' ? raw.location : '')).replace(/\s*\(.*$/, ''));
   // The 150-spot file calls this `location`; it carries the address (often with
   // the plus code) even when there is no separate address field.
-  const address = stripPlaceIds(str(raw.address || raw.full_address || raw.formatted_address || raw.vicinity || raw.exact_location_address || (typeof raw.location === 'string' ? raw.location : '')));
+  const rawAddress = str(raw.address || raw.full_address || raw.formatted_address || raw.vicinity || raw.exact_location_address || (typeof raw.location === 'string' ? raw.location : ''));
+  const address = stripPlaceIds(rawAddress);
   const rr = raw.ratings_and_reviews && typeof raw.ratings_and_reviews === 'object' ? raw.ratings_and_reviews : {};
   // Numeric review counts win over a `reviews` array (the 150-spot file carries
   // both `total_review_count` and a `reviews` array of quote objects).
@@ -400,8 +403,8 @@ function normalize(raw, index, kind = '', fileTag = ''){
   const fees = feeText(raw.entrance_and_venue_fees || raw.fee_in_venue || raw.price || raw.price_range || raw.fees);
   let lat = num(raw.lat ?? raw.latitude ?? (raw.coordinates && raw.coordinates.lat));
   let lng = num(raw.lng ?? raw.lon ?? raw.longitude ?? (raw.coordinates && raw.coordinates.lng));
-  if ((lat === null || lng === null) && address){
-    const found = coordsFromText(address, town);
+  if ((lat === null || lng === null) && rawAddress){
+    const found = coordsFromText(rawAddress, town);
     if (found){ lat = found.lat; lng = found.lng; }
   }
   // A province-locked app must not hold a coordinate it cannot vouch for. The
@@ -422,7 +425,7 @@ function normalize(raw, index, kind = '', fileTag = ''){
     rating,
     reviews,
     hours: listOf(raw.opening_hours || raw.hours).join(' · '),
-    phone: str(raw.phone_number || raw.phone || raw.contact) || phoneFromText(address),
+    phone: str(raw.phone_number || raw.phone || raw.contact) || phoneFromText(rawAddress),
     website: str(raw.website || raw.site),
     mapsUrl: str(raw.google_maps_url || raw.maps_url || raw.map_url),
     sourceUrls: sourceUrlsOf(raw),
@@ -500,6 +503,18 @@ function normalizedName(name){
   return String(name || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 }
 
+function canonicalTown(town){
+  return String(town || '')
+    .toLowerCase()
+    .replace(/\([^)]*\)/g, ' ')
+    .replace(/,.*$/, '')
+    .replace(/\bsto\.?\b/g, 'santo')
+    .replace(/\bsta\.?\b/g, 'santa')
+    .replace(/\bcity\b/g, ' ')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+}
+
 /** The first word that actually names the place ("patar" in "Patar Beach"). */
 function firstSignificantWord(normalized){
   return normalized.split(' ').find(w => w.length > 2 && !STOP.has(w)) || '';
@@ -562,15 +577,14 @@ function byTown(entries){
 }
 
 function allEntries(){
-  // 1. The same name twice is the same place, full stop.
-  const seen = new Set();
-  let out = [];
+  // 1. Same name + same town is the same place; keep the richest row.
+  const byKey = new Map();
   for (const entry of readEntries()){
-    const key = normalizedName(entry.name);
-    if (seen.has(key)) continue;
-    seen.add(key);
-    out.push(entry);
+    const key = `${normalizedName(entry.name)}|${canonicalTown(entry.town)}`;
+    const prev = byKey.get(key);
+    if (!prev || richness(entry) > richness(prev)) byKey.set(key, entry);
   }
+  let out = [...byKey.values()];
   // 2. Same place listed twice under slightly different names (pangasinan-150
   // vs spots.json): the same pin (within 50 m) + same town + a shared name ⇒ one
   // row. Proximity alone is not enough — every tenant of a mall carries the
@@ -910,9 +924,10 @@ async function localRecommend(message, proximity, prefs = []){
   const ranked = search([message, ...(prefs || [])].join(' '), proximity) || [];
   let entries = ranked;
   if (prefToks.length && intent === 'discover'){
-    const boosted = readEntries().filter(e => prefToks.some(t => e.searchText.includes(t)));
+    const boosted = allEntries().filter(e => prefToks.some(t => e.searchText.includes(t)));
     entries = [...new Map([...entries, ...boosted].map(e => [e.id, e])).values()];
   }
+  entries = entries.slice(0, 16);
   entries = (await withCoords(entries, proximity)).filter(e => isAttraction({ name: e.name, categories: e.categories }, intent));
   if (!entries.length) return { intent, answer: NO_MATCH, places: [], spotlight: null, source: 'dataset' };
   const here = parseProximity(proximity);
@@ -957,5 +972,7 @@ module.exports = {
   pickList,
   parseRating,
   photoFields,
+  normalizedName,
+  canonicalTown,
   NO_MATCH,
 };

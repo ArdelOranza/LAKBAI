@@ -8,14 +8,14 @@ import { fileURLToPath } from 'node:url';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 
-vi.mock('./store.js', () => ({
+vi.mock('../store.js', () => ({
   listPlans: vi.fn(async () => ({ data: [] })),
   listMyReviews: vi.fn(async () => []),
 }));
-vi.mock('./prefs.js', () => ({
+vi.mock('../prefs.js', () => ({
   loadPrefs: vi.fn(async () => ({})),
 }));
-vi.mock('./AuthContext.jsx', () => ({
+vi.mock('../AuthContext.jsx', () => ({
   useAuth: () => ({ user: null }),
 }));
 
@@ -27,7 +27,7 @@ afterEach(() => {
   delete window.Capacitor;
 });
 
-describe('Profile → Android app download', () => {
+describe('Profile -> Android app download', () => {
   it('links the APK served from the site root', () => {
     const html = renderToString(<Profile {...props} />);
     expect(html).toContain('data-testid="menu-android"');
@@ -52,10 +52,10 @@ describe('Profile → Android app download', () => {
   });
 });
 
-describe('Profile → My submissions', () => {
+describe('Profile -> My Submissions', () => {
   it('gives the traveller a way to follow what they sent for review', () => {
     const html = renderToString(<Profile {...props} />);
     expect(html).toContain('data-testid="menu-submissions"');
-    expect(html).toContain('My submissions');
+    expect(html).toContain('My Submissions');
   });
 });

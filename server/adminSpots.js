@@ -8,6 +8,7 @@ const path = require('path');
 const { SPOTS } = require('./spots.js');
 const { photoFor } = require('./spotPhotos.js');
 const { createJsonStore } = require('./jsonStore.js');
+const { inBox } = require('./places.js');
 
 function dataFile(){
   return process.env.LAKBAI_ADMIN_FILE || path.join(__dirname, 'data', 'admin-spots.json');
@@ -33,9 +34,6 @@ const store = createJsonStore({
 function readDoc(){ return store.read(); }
 function writeDoc(doc){ return store.write(doc); }
 function ready(){ return store.ready(); }
-
-const BBOX = { lngMin: 119.7, lngMax: 120.7, latMin: 15.7, latMax: 16.5 };
-const inBox = (lng, lat) => lng >= BBOX.lngMin && lng <= BBOX.lngMax && lat >= BBOX.latMin && lat <= BBOX.latMax;
 
 const isHttpUrl = v => {
   try {
@@ -70,7 +68,7 @@ function validateSpot(data, partial = false){
     if ((lng === null) !== (lat === null)) errors.push('lng and lat must be set together');
     else if (lng !== null){
       if (!Number.isFinite(lng) || !Number.isFinite(lat)) errors.push('lng and lat must be numbers');
-      else if (!inBox(lng, lat)) errors.push('coordinates outside Pangasinan bbox — must stay in 119.7..120.7, 15.7..16.5');
+      else if (!inBox(lng, lat)) errors.push('coordinates outside Pangasinan bbox — must stay in 119.7..120.95, 15.6..16.5');
     }
     data.lng = lng; data.lat = lat;
   }
@@ -143,8 +141,7 @@ function getSpot(id){
   return listSpots().find(s => s.id === id) || null;
 }
 
-function nextCustomId(name, town){
-  const doc = readDoc();
+function nextCustomId(name, town, doc = readDoc()){
   const base = 'custom-' + (slug(name + '-' + town) || 'spot') ;
   const taken = new Set([...SPOTS.map(s => s.id), ...doc.added.map(s => s.id)]);
   if (!taken.has(base)) return base;
@@ -155,6 +152,8 @@ function nextCustomId(name, town){
 
 async function createSpot(data){
   const clean = validateSpot({ ...(data || {}) });
+  await ready();
+  const doc = readDoc();
   // An explicit id is honoured only when it survives slugging and is unused:
   // otherwise the spot is written with an empty/duplicate id, which means it
   // either never shows up in listSpots() or collides with a curated pin.
@@ -166,14 +165,14 @@ async function createSpot(data){
       e.status = 400;
       throw e;
     }
-    const taken = new Set([...SPOTS.map(s => s.id), ...readDoc().added.map(s => s.id)]);
+    const taken = new Set([...SPOTS.map(s => s.id), ...doc.added.map(s => s.id)]);
     if (taken.has(id)) {
       const e = new Error('id already exists: ' + id);
       e.status = 409;
       throw e;
     }
   } else {
-    id = nextCustomId(clean.name, clean.town);
+    id = nextCustomId(clean.name, clean.town, doc);
   }
   const spot = {
     id,
@@ -188,7 +187,6 @@ async function createSpot(data){
     lng: clean.lng ?? null,
     lat: clean.lat ?? null,
   };
-  const doc = readDoc();
   // revive from deleted if id collides with a deleted base id
   doc.deleted = doc.deleted.filter(d => d !== id);
   doc.added.push(spot);
@@ -197,6 +195,7 @@ async function createSpot(data){
 }
 
 async function updateSpot(id, patchData){
+  await ready();
   const doc = readDoc();
   const base = SPOTS.find(s => s.id === id);
   const addedIdx = doc.added.findIndex(s => s.id === id);
@@ -210,9 +209,14 @@ async function updateSpot(id, patchData){
   // undel when patching (editing a deleted base un-deletes it via patch path)
   doc.deleted = doc.deleted.filter(d => d !== id);
   if (addedIdx !== -1){
-    doc.added[addedIdx] = { ...doc.added[addedIdx], ...clean, id };
+    const updated = { ...doc.added[addedIdx], ...clean, id };
+    const photos = Array.isArray(updated.photos) ? updated.photos : [];
+    updated.photos = photos;
+    updated.photo = photos[0] || null;
+    updated.photoSource = photos[0] ? 'json' : 'mapbox';
+    doc.added[addedIdx] = updated;
     await writeDoc(doc);
-    return doc.added[addedIdx];
+    return updated;
   }
   doc.patches[id] = { ...(doc.patches[id] || {}), ...clean };
   await writeDoc(doc);
@@ -220,6 +224,7 @@ async function updateSpot(id, patchData){
 }
 
 async function deleteSpot(id){
+  await ready();
   const doc = readDoc();
   const base = SPOTS.find(s => s.id === id);
   const addedIdx = doc.added.findIndex(s => s.id === id);

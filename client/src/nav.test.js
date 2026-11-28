@@ -14,11 +14,12 @@ const STEPS = [
 const BASE = { coordinates: LINE, steps: STEPS, durationS: 600, distanceM: 4440 };
 
 describe('routeProgress', () => {
-  it('starts on the first instruction with the full trip remaining', () => {
+  it('starts on the first leg and previews the upcoming turn with the full trip remaining', () => {
     const nav = routeProgress({ ...BASE, here: { lng: 120.23, lat: 16.03 } });
     expect(nav.arrived).toBe(false);
     expect(nav.stepIndex).toBe(0);
-    expect(nav.nextInstruction).toContain('Head north');
+    expect(nav.nextStepIndex).toBe(1);
+    expect(nav.nextInstruction).toBe('Turn right onto MacArthur Highway.');
     expect(nav.remainingM).toBeCloseTo(4440, -1);
     expect(nav.remainingS).toBeCloseTo(600, -1);
   });
@@ -26,6 +27,7 @@ describe('routeProgress', () => {
   it('advances to the next turn once the first leg is behind you', () => {
     const nav = routeProgress({ ...BASE, here: { lng: 120.23, lat: 16.055 } });
     expect(nav.stepIndex).toBe(1);
+    expect(nav.nextStepIndex).toBe(1);
     expect(nav.nextInstruction).toBe('Turn right onto MacArthur Highway.');
     // 0.015° left of the 0.02° second leg ≈ 1.67 km
     expect(nav.toStepM).toBeGreaterThan(1500);
@@ -45,6 +47,7 @@ describe('routeProgress', () => {
     // 30 m east of the start — the nearest point is the start, not the end.
     const nav = routeProgress({ ...BASE, here: { lng: 120.2303, lat: 16.03 } });
     expect(nav.stepIndex).toBe(0);
+    expect(nav.nextStepIndex).toBe(1);
     expect(nav.remainingM).toBeGreaterThan(4300);
   });
 

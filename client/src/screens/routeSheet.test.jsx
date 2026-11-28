@@ -9,18 +9,19 @@ const fetchRoute = vi.hoisted(() => vi.fn());
 
 vi.mock('../directions.js', () => ({
   fetchRoute,
-  routeDistanceLabel: m => (m < 1000 ? `${Math.round(m)} m` : `${(m / 1000).toFixed(1)} km`),
+  routeDistanceLabel: m => (Math.round(m) < 1000 ? `${Math.round(m)} m` : `${(m / 1000).toFixed(1)} km`),
   routeDurationLabel: s => `${Math.max(1, Math.round(s / 60))} min`,
 }));
 vi.mock('../staticMap.js', () => ({ mapboxToken: () => 'pk.test' }));
 
-const routeProps = vi.hoisted(() => ({ routes: [], markers: [], centers: [], zooms: [] }));
+const routeProps = vi.hoisted(() => ({ routes: [], markers: [], centers: [], zooms: [], onUserPan: null }));
 vi.mock('@/components/ui/map', () => {
   const React2 = require('react');
   return {
-    Map: ({ viewport, children }) => {
+    Map: ({ viewport, onUserPan, children }) => {
       routeProps.centers.push(viewport?.center);
       routeProps.zooms.push(viewport?.zoom);
+      routeProps.onUserPan = onUserPan;
       return React2.createElement('div', { 'data-testid': 'route-map' }, children);
     },
     MapRoute: ({ coordinates }) => {
@@ -64,6 +65,7 @@ beforeEach(() => {
   routeProps.markers.length = 0;
   routeProps.centers.length = 0;
   routeProps.zooms.length = 0;
+  routeProps.onUserPan = null;
   document.body.innerHTML = '';
 });
 
@@ -81,6 +83,7 @@ describe('RouteSheet', () => {
     expect(steps).toHaveLength(2);
     expect(steps[1].textContent).toContain('Turn right onto MacArthur Highway.');
     expect(steps[1].textContent).toContain('6.0 km');
+    expect(steps[1].className).toContain('is-next');
     expect(container.querySelector('[data-testid="route-loading"]')).toBeNull();
   });
 
@@ -162,7 +165,7 @@ describe('RouteSheet live guidance', () => {
     const { container, root } = await mount({ place: DEST, coords: at(16.03), hasFix: true, onClose: () => {} });
 
     const turn = container.querySelector('[data-testid="nav-turn"]');
-    expect(turn.textContent).toContain('Head north on Judge Jose de Venecia Ave.');
+    expect(turn.textContent).toContain('Turn right onto MacArthur Highway.');
     expect(turn.textContent).toContain('in 2.2 km');
     // The map is centred on the traveler, not the whole province.
     expect(routeProps.centers.at(-1)).toEqual([120.23, 16.03]);
@@ -189,6 +192,31 @@ describe('RouteSheet live guidance', () => {
     expect(steps).toHaveLength(1);
     expect(steps[0].textContent).toContain('Turn right onto MacArthur Highway.');
     expect(steps[0].className).toContain('is-next');
+
+    await React.act(async () => root.unmount());
+    container.remove();
+  });
+
+  it('shows Recenter after user pan and toggles route Overview', async () => {
+    fetchRoute.mockResolvedValue(LIVE);
+    const { container, root } = await mount({ place: DEST, coords: at(16.03), hasFix: true, onClose: () => {} });
+
+    expect(container.querySelector('[data-testid="nav-recenter"]')).toBeNull();
+    await React.act(async () => { routeProps.onUserPan?.(); });
+    const recenter = container.querySelector('[data-testid="nav-recenter"]');
+    expect(recenter).not.toBeNull();
+
+    await React.act(async () => {
+      recenter.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+    });
+    expect(container.querySelector('[data-testid="nav-recenter"]')).toBeNull();
+
+    const overviewBtn = container.querySelector('[data-testid="nav-overview"]');
+    expect(overviewBtn).not.toBeNull();
+    await React.act(async () => {
+      overviewBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+    });
+    expect(routeProps.centers.at(-1)).toEqual([120.23, 16.05]);
 
     await React.act(async () => root.unmount());
     container.remove();

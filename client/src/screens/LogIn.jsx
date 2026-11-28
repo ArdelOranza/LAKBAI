@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
-import { Eye, EyeOff, ArrowRight, Mail, MailCheck, RefreshCw } from 'lucide-react';
-import { useAuth, friendlyAuthError } from '../AuthContext.jsx';
+import { ArrowLeft, Eye, EyeOff, ArrowRight, Mail, MailCheck, RefreshCw } from 'lucide-react';
+import { useAuth } from '../AuthContext.jsx';
+import { friendlyAuthError } from '../authErrors.js';
 import { validateLogin, needsEmailConfirmation } from '../authValidate.js';
 import Logo from '../logo.jsx';
 import { PrimaryBtn, GoogleBtn, OrDivider, TextField } from '../ui.jsx';
@@ -8,31 +9,37 @@ import { PrimaryBtn, GoogleBtn, OrDivider, TextField } from '../ui.jsx';
 const LABEL = { display:'block', fontSize:12, fontWeight:600, margin:'16px 0 6px' };
 const CARD = { background:'#FFFFFF', borderRadius:'28px 28px 0 0', padding:'28px 24px 32px', marginTop:'-24px' };
 
-export default function LogIn({ onAuthed, onSwitchToSignup, notice, defaultEmail }){
+export default function LogIn({ onAuthed, onSwitchToSignup, onBack, notice, defaultEmail }){
   const { signInWithPassword, signInWithGoogle, resetPassword, resendConfirmation, configured } = useAuth();
   const [form, setForm] = useState({ email: defaultEmail || '', password:'' });
   const [show, setShow] = useState(false);
   const [err, setErr] = useState(null);
+  const [info, setInfo] = useState(null);
   const [busy, setBusy] = useState(false);
   const [resent, setResent] = useState(false);
-  const set = (k, v) => setForm(f => ({ ...f, [k]: v }));
+  const set = (k, v) => { setForm(f => ({ ...f, [k]: v })); setErr(null); };
 
-  // bfcache restore after Google (back pressed) — don't leave buttons dead.
-  // (Only pageshow: visibilitychange also fires when the traveler merely
-  // backgrounds mid-request, and clearing then allows a double-submit that
-  // overwrites the PKCE verifier.)
+  // Clear busy on bfcache restore or Android Custom Tab dismiss so buttons never lock up.
   useEffect(() => {
     const clear = () => setBusy(false);
+    const onVis = () => { if (document.visibilityState === 'visible') setBusy(false); };
     window.addEventListener('pageshow', clear);
-    return () => { window.removeEventListener('pageshow', clear); };
+    window.addEventListener('focus', clear);
+    document.addEventListener('visibilitychange', onVis);
+    return () => {
+      window.removeEventListener('pageshow', clear);
+      window.removeEventListener('focus', clear);
+      document.removeEventListener('visibilitychange', onVis);
+    };
   }, []);
 
   // Enter submits the form (no <form>, so wire it explicitly).
   const onEnter = e => { if (e.key === 'Enter'){ e.preventDefault(); submit(); } };
   async function submit(){
+    if (busy || !configured) return;
     const v = validateLogin(form);
-    if (!v.ok) { setErr(v); return; }
-    setBusy(true); setErr(null);
+    if (!v.ok) { setErr(v); setInfo(null); return; }
+    setBusy(true); setErr(null); setInfo(null);
     let res;
     try { res = await signInWithPassword(form.email, form.password); }
     catch (e) { res = { error: friendlyAuthError(String(e?.message || e)) }; }
@@ -41,21 +48,23 @@ export default function LogIn({ onAuthed, onSwitchToSignup, notice, defaultEmail
     else onAuthed('login');
   }
   async function google(){
-    setBusy(true); setErr(null);
+    if (busy || !configured) return;
+    setBusy(true); setErr(null); setInfo(null);
     let res;
     try { res = await signInWithGoogle(); }
     catch (e) { res = { error: friendlyAuthError(String(e?.message || e)) }; }
-    finally { setBusy(false); }
-    // On success the browser leaves for Google; only a failure returns here.
-    if (res.error){
+    // On success the browser leaves for Google; keep busy true unless it failed.
+    if (res?.error){
+      setBusy(false);
       setErr({ field:null, message: /not enabled|provider/i.test(res.error)
         ? 'Google sign-in isn’t available right now. Use your email to log in.'
         : res.error });
     }
   }
   async function resend(){
-    if (!/^\S+@\S+\.\S+$/.test(String(form.email || '').trim())) { setErr({ field:null, message:'Enter a valid email address first.' }); return; }
-    setBusy(true);
+    if (busy || !configured) return;
+    if (!/^\S+@\S+\.\S+$/.test(String(form.email || '').trim())) { setErr({ field:null, message:'Enter a valid email address first.' }); setInfo(null); return; }
+    setBusy(true); setInfo(null);
     let res;
     try { res = await resendConfirmation(form.email); }
     catch (e) { res = { error: friendlyAuthError(String(e?.message || e)) }; }
@@ -64,15 +73,18 @@ export default function LogIn({ onAuthed, onSwitchToSignup, notice, defaultEmail
     else { setErr(null); setResent(true); }
   }
   async function forgot(){
+    if (busy || !configured) return;
     const v = validateLogin({ email: form.email, password: 'x' });
-    if (!v.ok) { setErr(v.field === 'email' ? v : { field:null, message:'Enter your email first, then tap Forgot Password.' }); return; }
+    if (!v.ok) { setErr(v.field === 'email' ? v : { field:null, message:'Enter your email first, then tap Forgot Password.' }); setInfo(null); return; }
     setErr(null);
+    setInfo(null);
     setBusy(true);
     let res;
     try { res = await resetPassword(form.email); }
     catch (e) { res = { error: friendlyAuthError(String(e?.message || e)) }; }
     finally { setBusy(false); }
-    setErr(res.error ? { field:null, message:res.error } : { field:null, message:res.detail || 'Check your email.' });
+    if (res.error) setErr({ field:null, message:res.error });
+    else setInfo(res.detail || 'Check your email.');
   }
   // Supabase will not let an unconfirmed account log in. Instead of dumping the
   // raw "Email not confirmed" string, keep the resend action right here.
@@ -80,7 +92,14 @@ export default function LogIn({ onAuthed, onSwitchToSignup, notice, defaultEmail
   const otherErr = err && !needsEmailConfirmation(err.message) ? err.message : null;
   return (
     <main style={{ flex:1, overflowY:'auto', background:'#F7FAFF' }}>
-      <div style={{ display:'grid', placeItems:'center', padding:'44px 0 28px' }}><Logo size={72}/></div>
+      <div style={{ position:'relative', display:'grid', placeItems:'center', padding:'44px 0 28px' }}>
+        {onBack && (
+          <button type="button" className="icon-btn" data-testid="back-btn" onClick={onBack} aria-label="Back" style={{ position:'absolute', top:16, left:16 }}>
+            <ArrowLeft size={18}/>
+          </button>
+        )}
+        <Logo size={72}/>
+      </div>
       <section style={CARD}>
         <h1 style={{ textAlign:'center' }}>Welcome back</h1>
         <p style={{ textAlign:'center', color:'var(--muted-ink)', fontSize:14 }}>Log in to continue your journey.</p>
@@ -92,12 +111,13 @@ export default function LogIn({ onAuthed, onSwitchToSignup, notice, defaultEmail
         <div style={{ marginTop:18 }}><GoogleBtn onClick={google} disabled={busy || !configured}/></div>
         <OrDivider/>
         <label style={LABEL} htmlFor="login-email-input">Email Address</label>
-        <TextField id="login-email-input" testid="login-email" type="email" value={form.email} onChange={e => set('email', e.target.value)} onKeyDown={onEnter} disabled={!configured || busy} />
+        <TextField id="login-email-input" testid="login-email" type="email" autoComplete="email" value={form.email} onChange={e => set('email', e.target.value)} onKeyDown={onEnter} disabled={!configured || busy} />
         <label style={LABEL} htmlFor="login-password-input">Password</label>
         <TextField
           id="login-password-input"
           testid="login-password"
           type={show ? 'text' : 'password'}
+          autoComplete="current-password"
           value={form.password}
           onChange={e => set('password', e.target.value)}
           onKeyDown={onEnter}
@@ -123,6 +143,15 @@ export default function LogIn({ onAuthed, onSwitchToSignup, notice, defaultEmail
               <button type="button" className="auth-note-btn" data-testid="resend-confirm" onClick={resend} disabled={busy || !configured}>
                 <RefreshCw size={14}/> {resent ? 'Send it again' : 'Resend email'}
               </button>
+            </div>
+          </div>
+        )}
+
+        {info && (
+          <div className="auth-note ok" data-testid="login-info" role="status" aria-live="polite">
+            <span className="auth-note-ico"><MailCheck size={18}/></span>
+            <div className="auth-note-body">
+              <p style={{ margin:0 }}>{info}</p>
             </div>
           </div>
         )}

@@ -1,4 +1,4 @@
-// Whether the AI model path is usable right now — the signal behind the app's
+// Whether the AI model path is usable right now - the signal behind the app's
 // chat status dot. Kept pure and dependency-free so the mapping from the
 // breaker / off-switch / provider keys to a boolean is testable on its own.
 //
@@ -15,9 +15,10 @@ function keyConfigured(env = process.env){
  * and a provider key exists. `downUntil` is the ms timestamp the breaker clears.
  */
 function aiStatus({ useAi = true, downUntil = 0, now = Date.now(), env = process.env } = {}){
+  const configured = keyConfigured(env);
   return {
-    ai: Boolean(useAi) && now > downUntil,
-    configured: keyConfigured(env),
+    ai: Boolean(useAi) && configured && now > downUntil,
+    configured,
     useAi: Boolean(useAi),
   };
 }

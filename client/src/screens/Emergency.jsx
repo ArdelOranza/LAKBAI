@@ -3,7 +3,7 @@ import {
   ArrowLeft, Phone, Cross, Shield, LocateFixed, Info, ChevronRight,
 } from 'lucide-react';
 import { FALLBACK_CENTER } from '../App.jsx';
-import { haversineKm, proximityOf } from '../geo.js';
+import { haversineKm } from '../geo.js';
 import { telHref, awayLabel } from '../emergency.js';
 import { apiUrl } from '../apiBase.js';
 
@@ -31,26 +31,33 @@ function PlaceRow({ place, icon:Icon, openDirections }){
 export default function Emergency({ coords, pop, showToast, openDirections, requestFix }){
   const [data, setData] = useState(null);
   const [failed, setFailed] = useState(false);
+  const [retryKey, setRetryKey] = useState(0);
   // Value compare like MapTab: reference equality breaks when the caller
-  // passes a fresh fallback object (tests, another screen) — and on a safety
+  // passes a fresh fallback object (tests, another screen), and on a safety
   // screen that would silently share fabricated coordinates.
-  const hasFix = Boolean(coords && !(coords.lng === FALLBACK_CENTER.lng && coords.lat === FALLBACK_CENTER.lat));
+  const hasFix = Boolean(
+    coords
+    && Number.isFinite(coords.lng)
+    && Number.isFinite(coords.lat)
+    && !(coords.lng === FALLBACK_CENTER.lng && coords.lat === FALLBACK_CENTER.lat)
+  );
   // Only a real fix travels: the fallback centre must never be sent as "where
   // the traveler is", or the nearest clinic/station would be the wrong one.
-  const at = hasFix ? proximityOf(coords) : '';
+  const at = hasFix ? `${Number(coords.lng).toFixed(3)},${Number(coords.lat).toFixed(3)}` : '';
   useEffect(() => {
+    setData(null);
+    setFailed(false);
     if (!at) return undefined;
     let alive = true;
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), 10000);
-    setFailed(false);
     fetch(apiUrl(`/api/emergency?proximity=${encodeURIComponent(at)}`), { signal: ctrl.signal })
       .then(r => { if (!r.ok) throw new Error('lookup failed'); return r.json(); })
       .then(d => { if (alive) setData(d); })
       .catch(() => { if (alive) setFailed(true); })
       .finally(() => clearTimeout(timer));
-    return () => { alive = false; ctrl.abort(); };
-  }, [at]);
+    return () => { alive = false; clearTimeout(timer); ctrl.abort(); };
+  }, [at, retryKey]);
 
   async function shareLocation(){
     if (!hasFix) { showToast('Turn on location access to share your spot', 'error'); return; }
@@ -59,16 +66,17 @@ export default function Emergency({ coords, pop, showToast, openDirections, requ
       if (navigator.share) { await navigator.share({ title:'My location', text:'I need help here.', url }); return; }
       await navigator.clipboard.writeText(url);
       showToast('Location link copied');
-    } catch {
+    } catch (err) {
+      if (err?.name === 'AbortError') return;
       showToast('Could not share your location', 'error');
     }
   }
 
-  // Nearest first — time-critical on a safety screen. Null distances go last.
+  // Nearest first, time-critical on a safety screen. Null distances go last.
   const withKm = list => (list || []).map(p => ({
     ...p,
     km: at ? haversineKm(coords.lng, coords.lat, p.lng, p.lat) : null,
-  })).sort((a, b) => (a.km == null ? Infinity : a.km) - (b.km == null ? Infinity : b.km));
+  })).sort((a, b) => (a.km == null && b.km == null ? 0 : a.km == null ? 1 : b.km == null ? -1 : a.km - b.km));
   const hospitals = withKm(data && data.hospitals);
   const police = withKm(data && data.police);
 
@@ -94,9 +102,18 @@ export default function Emergency({ coords, pop, showToast, openDirections, requ
         <button type="button" className="emg-share" onClick={shareLocation}>
           <LocateFixed size={15}/> Share my location
         </button>
+        {hasFix && (
+          <p
+            className="emg-note"
+            data-testid="emg-coords"
+            style={{ fontVariantNumeric:'tabular-nums', letterSpacing:'.02em' }}
+          >
+            Your coordinates: {coords.lat.toFixed(5)}, {coords.lng.toFixed(5)}
+          </p>
+        )}
         {!hasFix && (
           <>
-            <p className="emg-note">Location is off — nearby help is sorted from the province centre.</p>
+            <p className="emg-note">Location is off. Turn on location to load nearby hospitals and police.</p>
             <button
               type="button"
               className="emg-share"
@@ -128,7 +145,7 @@ export default function Emergency({ coords, pop, showToast, openDirections, requ
           {at && !data && !failed && <p className="shimmer" style={{ fontSize:13, margin:0 }}>Finding the closest hospitals...</p>}
           {data && !hospitals.length && <p className="emg-note">No hospitals listed nearby.</p>}
           <div className="emg-places">
-            {hospitals.map(h => <PlaceRow key={h.id || h.name} place={h} icon={Cross} openDirections={openDirections}/>)}
+            {hospitals.map((h, i) => <PlaceRow key={h.id || `${h.name}-${i}`} place={h} icon={Cross} openDirections={openDirections}/>)}
           </div>
         </section>
 
@@ -137,15 +154,27 @@ export default function Emergency({ coords, pop, showToast, openDirections, requ
           {at && !data && !failed && <p className="shimmer" style={{ fontSize:13, margin:0 }}>Finding the closest stations...</p>}
           {data && !police.length && <p className="emg-note">No police stations listed nearby.</p>}
           <div className="emg-places">
-            {police.map(p => <PlaceRow key={p.id || p.name} place={p} icon={Shield} openDirections={openDirections}/>)}
+            {police.map((p, i) => <PlaceRow key={p.id || `${p.name}-${i}`} place={p} icon={Shield} openDirections={openDirections}/>)}
           </div>
         </section>
 
         {failed && (
-          <p className="emg-note"><Info size={13}/> Live lookup is unavailable — the hotlines above still work.</p>
+          <div className="emg-note" style={{ display:'flex', alignItems:'center', gap:10, flexWrap:'wrap' }}>
+            <span style={{ display:'inline-flex', alignItems:'center', gap:6 }}>
+              <Info size={13}/> Live lookup is unavailable. The hotlines above still work.
+            </span>
+            <button
+              type="button"
+              data-testid="emg-retry"
+              onClick={() => setRetryKey(k => k + 1)}
+              style={{ background:'none', border:'1px solid #CBD5E1', borderRadius:999, padding:'5px 12px', fontSize:12, fontWeight:600, color:'var(--ink)', cursor:'pointer' }}
+            >
+              Retry
+            </button>
+          </div>
         )}
         <p className="emg-note" style={{ marginTop:18 }}>
-          Save these before you travel — signal drops along the coast and inside the caves.
+          Save these before you travel; signal drops along the coast and inside the caves.
         </p>
       </div>
     </main>

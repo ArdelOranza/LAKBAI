@@ -43,7 +43,7 @@ app.use(express.json({ limit: '16kb' }));
 // A small in-memory limiter. Per-IP and per-process: enough to stop one client
 // from draining the shared AI/Mapbox quota or brute-forcing the admin token.
 // (Render's free tier runs a single instance; a fleet would need a shared store.)
-function rateLimit({ windowMs, max }){
+function rateLimit({ windowMs, max, maxEntries = 5000 }){
   const hits = new Map();
   const sweep = setInterval(() => {
     const now = Date.now();
@@ -56,6 +56,10 @@ function rateLimit({ windowMs, max }){
     let rec = hits.get(key);
     if (!rec || rec.resetAt <= now) rec = { count: 0, resetAt: now + windowMs };
     rec.count += 1;
+    if (!hits.has(key) && hits.size >= maxEntries) {
+      for (const [k, v] of hits) if (v.resetAt <= now) hits.delete(k);
+      if (hits.size >= maxEntries) hits.delete(hits.keys().next().value);
+    }
     hits.set(key, rec);
     if (rec.count > max){
       res.set('Retry-After', String(Math.max(1, Math.ceil((rec.resetAt - now) / 1000))));
@@ -67,6 +71,8 @@ function rateLimit({ windowMs, max }){
 // Model-backed routes: 30 messages a minute is far above normal use and well
 // below what would exhaust the free provider quotas.
 app.use(['/api/chat', '/api/recommend', '/api/plan', '/api/places'], rateLimit({ windowMs: 60_000, max: 30 }));
+// Lightweight upstream-backed routes: still bounded per IP.
+app.use(['/api/emergency', '/api/weather'], rateLimit({ windowMs: 60_000, max: 60 }));
 // The admin token is the only credential on that surface: leave no room for
 // online guessing.
 app.use('/api/admin', rateLimit({ windowMs: 15 * 60_000, max: 60 }));
@@ -81,15 +87,49 @@ app.get('/', (req, res) => res.json({
   app: process.env.APP_ORIGIN || 'https://lakbai-app.onrender.com',
 }));
 const MESSAGE_MAX = 500;
+function safeBody(req){
+  return req.body && typeof req.body === 'object' ? req.body : {};
+}
 function boundedMessage(req){
-  const m = String((req.body && req.body.message) || '');
+  const body = safeBody(req);
+  const m = String(body.message || '');
+  if (!m.trim()) return '';
   return m.length > MESSAGE_MAX ? null : m;
 }
+function proximityKey(proximity){
+  const parts = String(proximity || '').split(',').map(s => s.trim());
+  if (parts.length !== 2 || !parts[0] || !parts[1]) return '';
+  const lng = Number(parts[0]), lat = Number(parts[1]);
+  if (!Number.isFinite(lng) || !Number.isFinite(lat)) return '';
+  return lng.toFixed(2) + ',' + lat.toFixed(2);
+}
+const { recommend } = require('./verify.js');
+const { cached, createCache } = require('./aiCache.js');
+const { datasetInfo, localChat, localRecommend, allEntries } = require('./dataset.js');
+const { groundedChat, groundedRecommend } = require('./grounded.js');
+const { existingPhoto } = require('./photoHierarchy.js');
+const { aiStatus, keyConfigured } = require('./aiStatus.js');
+const { cooldownFor } = require('./aiBreaker.js');
+const AI_TTL_MS = Number(process.env.AI_TTL_MS) || 15 * 60000;
+// LAKBAI_AI=off -> answer straight from the dataset with no model call at all.
+const USE_AI = String(process.env.LAKBAI_AI || '').toLowerCase() !== 'off';
+// When the model quota is out, stop retrying on every message: serve dataset
+// answers for a few minutes instead of paying the backoff on each request.
+// A provider that names its window (Groq: "try again in 42s") only arms the
+// breaker for that long; everything else gets the full cooldown.
+let aiDownUntil = 0;
+const tripBreaker = (e) => {
+  if (e && e.status === 422) return;
+  aiDownUntil = Math.max(aiDownUntil, Date.now() + cooldownFor(e));
+};
+const aiUsable = () => USE_AI && keyConfigured() && Date.now() > aiDownUntil;
+
 app.get('/api/ready', (req, res) => {
+  const ai = keyConfigured();
   const gemini = Boolean(process.env.GEMINI_API_KEY);
   const mapbox = Boolean(process.env.VITE_MAPBOX_TOKEN);
-  if (!gemini || !mapbox) return res.status(503).json({ gemini, mapbox, error: 'Missing API key(s). Set GEMINI_API_KEY and VITE_MAPBOX_TOKEN in root .env.' });
-  res.json({ gemini, mapbox });
+  if (!ai || !mapbox) return res.status(503).json({ ai, gemini, mapbox, error: 'Missing API key(s). Set an AI provider key and VITE_MAPBOX_TOKEN in root .env.' });
+  res.json({ ai, gemini, mapbox });
 });
 const HOTLINES = [
   { name: 'Pangasinan PDRRMO', number: '(075) 542-6802' },
@@ -107,23 +147,6 @@ app.get('/api/emergency', async (req, res) => {
     res.json({ hospitals: hospitals.slice(0, 5), police: police.slice(0, 5), hotlines: HOTLINES });
   } catch (e) { res.status(e.status || 500).json({ error: e.message }); }
 });
-const { recommend } = require('./verify.js');
-const { cached } = require('./aiCache.js');
-const { datasetInfo, localChat, localRecommend, allEntries } = require('./dataset.js');
-const { groundedChat, groundedRecommend } = require('./grounded.js');
-const { existingPhoto } = require('./photoHierarchy.js');
-const { aiStatus } = require('./aiStatus.js');
-const { cooldownFor } = require('./aiBreaker.js');
-const AI_TTL_MS = Number(process.env.AI_TTL_MS) || 15 * 60000;
-// LAKBAI_AI=off → answer straight from the dataset with no model call at all.
-const USE_AI = String(process.env.LAKBAI_AI || '').toLowerCase() !== 'off';
-// When the model quota is out, stop retrying on every message: serve dataset
-// answers for a few minutes instead of paying the backoff on each request.
-// A provider that names its window (Groq: "try again in 42s") only arms the
-// breaker for that long; everything else gets the full cooldown.
-let aiDownUntil = 0;
-const tripBreaker = (e) => { aiDownUntil = Date.now() + cooldownFor(e); };
-const aiUsable = () => USE_AI && Date.now() > aiDownUntil;
 // The app's chat dot reads this: is the model path usable right now? No model
 // call and no cache, so a cold API answers instantly and a breaker that tripped
 // after a failed message is reflected on the next check.
@@ -132,30 +155,59 @@ app.get('/api/ai-status', (req, res) => {
 });
 app.post('/api/recommend', async (req, res) => {
   try {
+    const body = safeBody(req);
     const message = boundedMessage(req);
     if (message === null) return res.status(400).json({ error: 'Message too long.' });
-    const prefs = Array.isArray(req.body.preferences) ? req.body.preferences
-      : Array.isArray(req.body.prefs) ? req.body.prefs : [];
-    const proximity = String(req.body.proximity || '');
-    const p = proximity.split(',').map(Number);
-    const proxKey = p.length === 2 && p.every(Number.isFinite) ? p[0].toFixed(2) + ',' + p[1].toFixed(2) : '';
+    if (!message) return res.status(400).json({ error: 'Message is required.' });
+    const rawPrefs = Array.isArray(body.preferences) ? body.preferences
+      : Array.isArray(body.prefs) ? body.prefs : [];
+    const prefs = rawPrefs
+      .filter(x => typeof x === 'string')
+      .map(x => x.trim().slice(0, 40))
+      .filter(Boolean)
+      .slice(0, 10);
+    const proximity = String(body.proximity || '');
+    const proxKey = proximityKey(proximity);
     const info = datasetInfo();
     // The key carries the dataset signature so editing a data file (or switching
     // dataset<->AI modes) can't serve a stale answer from the previous world.
     const sig = info.ready ? info.sig : 'nodataset';
     const key = `r:${sig}:${message}|${proxKey}|${prefs.slice().sort().join(',')}`;
     // Installed dataset wins: the AI may only reference those verified rows. If
-    // it is unavailable, answer straight from the dataset — and do not cache
+    // it is unavailable, answer straight from the dataset - and do not cache
     // that fallback, so a transient model hiccup is not served for 15 minutes.
     if (info.ready) {
       if (aiUsable()) {
-        try { return res.json(await enrichRecommend(await cached(key, AI_TTL_MS, () => groundedRecommend(message, proximity, prefs), { onStale: tripBreaker }))); }
-        catch (e) { tripBreaker(e); console.warn('grounded recommend failed:', e.message); }
+        let payload = null;
+        try {
+          payload = await cached(
+            key,
+            AI_TTL_MS,
+            async () => {
+              const rec = await groundedRecommend(message, proximity, prefs);
+              try { return await enrichRecommend(rec); }
+              catch { return rec; }
+            },
+            { onStale: tripBreaker, onError: tripBreaker },
+          );
+        } catch (e) {
+          console.warn('grounded recommend failed:', e.message);
+        }
+        if (payload) return res.json(payload);
       }
       return res.json(await enrichRecommend(await localRecommend(message, proximity, prefs)));
     }
     if (!aiUsable()) return res.status(503).json({ error: 'AI unavailable' });
-    res.json(await enrichRecommend(await cached(key, AI_TTL_MS, () => recommend(message, proximity, prefs), { onStale: tripBreaker })));
+    res.json(await cached(
+      key,
+      AI_TTL_MS,
+      async () => {
+        const rec = await recommend(message, proximity, prefs);
+        try { return await enrichRecommend(rec); }
+        catch { return rec; }
+      },
+      { onStale: tripBreaker, onError: tripBreaker },
+    ));
   } catch (e) { res.status(e.status || 500).json({ error: e.message }); }
 });
 const { chatRecommend } = require('./agent.js');
@@ -164,15 +216,16 @@ const { terminalsVersion, isTerminalQuestion, terminalFacts, terminalAnswer } = 
 const { sanitizeChatContext, profileHash } = require('./chatContext.js');
 app.post('/api/chat', async (req, res) => {
   try {
+    const body = safeBody(req);
     const message = boundedMessage(req);
     if (message === null) return res.status(400).json({ error: 'Message too long.' });
-    const proximity = String(req.body.proximity || '');
+    if (!message) return res.status(400).json({ error: 'Message is required.' });
+    const proximity = String(body.proximity || '');
     // Who they are and what they like: bounded, one line, never trusted as
     // instructions. An old client sends none, and behaves exactly as before.
-    const context = sanitizeChatContext(req.body.context);
-    const hasFix = req.body.hasFix !== false;
-    const p = proximity.split(',').map(Number);
-    const proxKey = p.length === 2 && p.every(Number.isFinite) ? p[0].toFixed(2) + ',' + p[1].toFixed(2) : '';
+    const context = sanitizeChatContext(body.context);
+    const hasFix = body.hasFix !== false;
+    const proxKey = proximityKey(proximity);
     const info = datasetInfo();
     const sig = info.ready ? info.sig : 'nodataset';
     // The LTFRB file's version rides in the key: a fare update can never be
@@ -182,8 +235,16 @@ app.post('/api/chat', async (req, res) => {
     const key = `d:${sig}:${commuteVersion()}:${terminalsVersion()}:${message}|${proxKey}|${profileHash(context, hasFix)}`;
     if (info.ready) {
       if (aiUsable()) {
-        try { return res.json(await cached(key, AI_TTL_MS, () => groundedChat(message, proximity, { profile: context, hasFix }), { onStale: tripBreaker })); }
-        catch (e) { tripBreaker(e); console.warn('grounded chat failed:', e.message); }
+        try {
+          return res.json(await cached(
+            key,
+            AI_TTL_MS,
+            () => groundedChat(message, proximity, { profile: context, hasFix }),
+            { onStale: tripBreaker, onError: tripBreaker },
+          ));
+        } catch (e) {
+          console.warn('grounded chat failed:', e.message);
+        }
       }
       // A fare question does not need a model: the answer is in the LTFRB file,
       // so an AI outage must not turn "how much is the bus" into "I don't know".
@@ -207,30 +268,44 @@ app.post('/api/chat', async (req, res) => {
           candidates: [], spotlight: null, sources: [], source: 'ltfrb',
         });
       }
-      return res.json(await localChat(message, proximity));
+      return res.json(await localChat(message, hasFix ? proximity : ''));
     }
     if (!aiUsable()) return res.status(503).json({ error: 'AI unavailable' });
-    res.json(await cached(key, AI_TTL_MS, () => chatRecommend(message), { onStale: tripBreaker }));
+    res.json(await cached(key, AI_TTL_MS, () => chatRecommend(message), { onStale: tripBreaker, onError: tripBreaker }));
   } catch (e) { res.status(e.status || 500).json({ error: e.message }); }
 });
 const { planDay } = require('./plan.js');
 app.post('/api/plan', async (req, res) => {
   try {
-    const { message = '', hours = 4, startHour = 9 } = req.body || {};
-    if (String(message).length > MESSAGE_MAX) return res.status(400).json({ error: 'Message too long.' });
-    const proximity = String(req.body.proximity || '');
-    const p = proximity.split(',').map(Number);
-    const proxKey = p.length === 2 && p.every(Number.isFinite) ? p[0].toFixed(2) + ',' + p[1].toFixed(2) : '';
-    const h = Number(hours) || 4, s = Number(startHour) || 9;
+    const body = safeBody(req);
+    const message = String(body.message || '');
+    if (message.length > MESSAGE_MAX) return res.status(400).json({ error: 'Message too long.' });
+    const proximity = String(body.proximity || '');
+    const proxKey = proximityKey(proximity);
+    const hasH = body.hours !== undefined && body.hours !== null && body.hours !== '';
+    const hasS = body.startHour !== undefined && body.startHour !== null && body.startHour !== '';
+    const rawH = hasH ? Number(body.hours) : 4;
+    const rawS = hasS ? Number(body.startHour) : 9;
+    const h = Number.isFinite(rawH) ? Math.min(16, Math.max(1, Math.round(rawH))) : 4;
+    const s = Number.isFinite(rawS) ? Math.min(23, Math.max(0, Math.round(rawS))) : 9;
     const info = datasetInfo();
     const sig = info.ready ? info.sig : 'nodataset';
     // The radius depends on the fix, so two travelers must never share a
     // cached plan even when they ask the same question.
     const key = `p:${sig}:${message}|${h}|${s}|${proxKey}`;
     // The plan path has no local fallback, so the breaker/off-switch must
-    // apply here too — honest 503 beats burning quota during an outage.
+    // apply here too - honest 503 beats burning quota during an outage.
     if (!aiUsable()) return res.status(503).json({ error: 'AI unavailable' });
-    res.json(await cached(key, AI_TTL_MS, () => planDay(message, h, s, { proximity }), { onStale: tripBreaker }));
+    res.json(await cached(
+      key,
+      AI_TTL_MS,
+      () => planDay(message, h, s, { proximity }),
+      {
+        onStale: tripBreaker,
+        onError: tripBreaker,
+        shouldCache: v => Boolean(v && Array.isArray(v.schedule) && v.schedule.length > 0),
+      },
+    ));
   } catch (e) { res.status(e.status || 500).json({ error: e.message }); }
 });
 const { searchPlaces } = require('./places.js');
@@ -242,13 +317,13 @@ const { fullCatalogue } = require('./catalogue.js');
 const community = require('./communityPlaces.js');
 const { findPhoto, photoHint } = require('./photos.js');
 
-// --- real-photo hierarchy: 1 JSON → 2 Wikimedia → 3 Mapbox (client fallback)
+// --- real-photo hierarchy: 1 JSON -> 2 Wikimedia -> 3 Mapbox (client fallback)
 // JSON = curated dataset / admin-verified URL (wins). Wikimedia = real photo
 // found via commons search (secondary). Mapbox = static map (client-only last resort).
 const photoCache = require('./photoCache.js').createPhotoCache();
 async function enrichWithPhoto(place){
-  // Hierarchy 1: any photo the place already carries wins — curated, admin or
-  // the committed Wikimedia map — and every photo in the list is preserved.
+  // Hierarchy 1: any photo the place already carries wins - curated, admin or
+  // the committed Wikimedia map - and every photo in the list is preserved.
   const existing = existingPhoto(place);
   if (existing) return { ...place, ...existing };
   // Hierarchy 2: Wikimedia real photo. A curated row knows its hint; a dataset
@@ -344,7 +419,7 @@ app.post('/api/admin/photos/find', adminStore.requireAdmin, async (req, res) => 
     const { name = '', town = '', lng, lat } = req.body || {};
     if (!String(name).trim()) return res.status(400).json({ error: 'name is required' });
     const found = await findPhoto(String(name), String(town));
-    if (!found) return res.status(404).json({ error: 'No real photo found for this place yet — add a photo URL manually.' });
+    if (!found) return res.status(404).json({ error: 'No real photo found for this place yet - add a photo URL manually.' });
     res.json({ photo: found });
   } catch (e) { res.status(e.status || 500).json({ error: e.message }); }
 });
@@ -372,11 +447,12 @@ app.get('/api/admin/submissions/:id/photo', adminStore.requireAdmin, async (req,
   catch (e) { res.status(e.status || 500).json({ error: e.message }); }
 });
 const { getWeather } = require('./weather.js');
+const weatherCache = createCache(200);
 app.get('/api/weather', async (req, res) => {
   try {
     const lng = Number(req.query.lng), lat = Number(req.query.lat);
     if (!Number.isFinite(lng) || !Number.isFinite(lat)) return res.status(400).json({ error: 'lng and lat are required numbers.' });
-    res.json(await cached(`wx:${lat.toFixed(3)},${lng.toFixed(3)}`, 10 * 60000, () => getWeather(lng, lat)));
+    res.json(await weatherCache.cached(`wx:${lat.toFixed(3)},${lng.toFixed(3)}`, 10 * 60000, () => getWeather(lng, lat)));
   } catch (e) { res.status(e.status || 500).json({ error: e.message }); }
 });
 // Rejected CORS origins arrive here as an error from the middleware. Answer

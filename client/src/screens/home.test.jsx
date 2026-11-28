@@ -3,8 +3,13 @@ import { describe, it, expect, vi } from 'vitest';
 import React from 'react';
 import { createRoot } from 'react-dom/client';
 
+vi.mock('../App.jsx', () => ({
+  FALLBACK_CENTER: { lng: 120.23, lat: 16.03 },
+}));
 vi.mock('../api.js', () => ({
   recommend: vi.fn(async () => ({ places: [] })),
+  chat: vi.fn(),
+  itineraryFromSaved: vi.fn(),
 }));
 vi.mock('../geocode.js', () => ({
   reverseGeocode: vi.fn(async () => 'Alaminos City, Pangasinan'),

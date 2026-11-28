@@ -7,16 +7,18 @@
  */
 
 function hasCoords(lng, lat){
-  const missing = v => v === null || v === undefined || v === '';
-  if (missing(lng) || missing(lat)) return false;
+  const bad = v => v === null || v === undefined || typeof v === 'boolean' || (typeof v === 'string' && v.trim() === '');
+  if (bad(lng) || bad(lat)) return false;
   return Number.isFinite(Number(lng)) && Number.isFinite(Number(lat));
 }
 
 /** Mapbox static map centred on the place, so cards are never imageless. */
 export function staticMapThumb(lng, lat, token, { width = 600, height = 340 } = {}){
   if (!token || !hasCoords(lng, lat)) return null;
-  const pin = `pin-s+0066FF(${lng},${lat})`;
-  return `https://api.mapbox.com/styles/v1/mapbox/streets-v12/static/${pin}/${lng},${lat},14.5,0/${width}x${height}@2x?access_token=${encodeURIComponent(token)}`;
+  const x = Number(lng);
+  const y = Number(lat);
+  const pin = `pin-s+0066FF(${x},${y})`;
+  return `https://api.mapbox.com/styles/v1/mapbox/streets-v12/static/${pin}/${x},${y},14.5,0/${width}x${height}@2x?access_token=${encodeURIComponent(token)}`;
 }
 
 /** The public Mapbox token, read at call time so tests can stub the env. */
@@ -26,64 +28,54 @@ export function mapboxToken(){
 
 /**
  * Photo hierarchy (enforced everywhere, edited JSON first):
- *   1 'json'      — curated dataset / admin-verified URL (highest trust)
- *   2 'wikimedia' — real photo found server-side via Wikimedia Commons
- *   3 'mapbox'    — static map thumbnail (last resort, when no real photo)
+ *   1 'json'      - curated dataset / admin-verified URL (highest trust)
+ *   2 'wikimedia' - real photo found server-side via Wikimedia Commons
+ *   3 'mapbox'    - static map thumbnail (last resort, when no real photo)
  */
 export const PHOTO_HIERARCHY = ['json', 'wikimedia', 'mapbox'];
 
 function isWikimedia(u){
   return /wikimedia\.org|upload\.wikimedia|commons\.wikimedia/i.test(String(u || ''));
 }
-function inferSource(url){
-  if (!url) return null;
-  return isWikimedia(url) ? 'wikimedia' : 'json';
-  // any other http(s) image is a curated/JSON/admin photo
+
+function isWikiFilePage(u){
+  return /\/wiki\/File:/i.test(String(u || ''));
+}
+
+function validPhotoUrl(u){
+  return typeof u === 'string' && Boolean(u.trim()) && !isWikiFilePage(u);
+}
+
+function pickPhoto(place){
+  if (!place || typeof place !== 'object') return null;
+  const photos = Array.isArray(place.photos)
+    ? place.photos.filter(validPhotoUrl).map(u => u.trim())
+    : [];
+  const bare = validPhotoUrl(place.photo) ? place.photo.trim() : null;
+  // Hierarchy pick: prefer the highest-ranked candidate present.
+  // Server sends ordered photos[]; client re-ranks defensively so array order
+  // alone can never make a wikimedia map beat a json photo.
+  const ranked = [...photos];
+  if (bare && !ranked.includes(bare)) ranked.push(bare);
+  if (!ranked.length) return null;
+  const jsonPick = ranked.find(u => !isWikimedia(u));
+  const wikiPick = ranked.find(u => isWikimedia(u));
+  // JSON wins if it exists anywhere in the list, even if wikimedia was first
+  return jsonPick || wikiPick || ranked[0];
 }
 
 /** Where this place's photo comes from, in hierarchy order. */
 export function photoSource(place){
   if (!place || typeof place !== 'object') return null;
-  // Explicit tag wins (server sets it) — but a tagged json must still win over a tagged wikimedia when both exist.
-  const photos = Array.isArray(place.photos) ? place.photos.filter(p => typeof p === 'string' && p.trim()) : [];
-  const bare = (typeof place.photo === 'string' && place.photo.trim()) ? place.photo.trim() : null;
-  const sources = Array.isArray(place.photoSources) ? place.photoSources : null;
-  // 1) JSON: curated photos array or explicit json tag
-  if (sources && sources[0] === 'json') return 'json';
-  if (place.photoSource === 'json' && (photos.length || bare)) return 'json';
-  if (photos.length && !isWikimedia(photos[0])) {
-    // first photo is not wikimedia → curated/json
-    if (!place.photoSource || place.photoSource === 'json') return 'json';
-  }
-  if (bare && !isWikimedia(bare) && (!place.photoSource || place.photoSource === 'json')) return 'json';
-  // 2) Wikimedia real photo
-  if (place.photoSource === 'wikimedia' && (photos.length || bare)) return 'wikimedia';
-  if (photos.length && isWikimedia(photos[0])) return 'wikimedia';
-  if (bare && isWikimedia(bare)) return 'wikimedia';
-  // legacy: any non-wikimedia http photo is json
-  if (photos.length || bare) return 'json';
-  // 3) Mapbox fallback (needs coords to be renderable, but provenance is still mapbox)
-  return 'mapbox';
+  const pick = pickPhoto(place);
+  if (!pick) return 'mapbox';
+  return isWikimedia(pick) ? 'wikimedia' : 'json';
 }
 
-/** First image to show for a place — honours JSON → Wikimedia → Mapbox. */
+/** First image to show for a place: honours JSON -> Wikimedia -> Mapbox. */
 export function placeImage(place, token, opts){
   if (!place || typeof place !== 'object') return null;
-  const photos = Array.isArray(place.photos) ? place.photos.filter(p => typeof p === 'string' && p.trim()) : [];
-  const bare = (typeof place.photo === 'string' && place.photo.trim()) ? place.photo.trim() : null;
-  // Hierarchy pick: prefer the highest-ranked candidate present.
-  // Server sends ordered photos[]; client re-ranks defensively so array order
-  // alone can never make a wikimedia map beat a json photo.
-  const ranked = [];
-  for (const u of photos) ranked.push(u);
-  if (bare && !photos.includes(bare)) ranked.push(bare);
-  if (ranked.length){
-    const find = pred => ranked.find(pred);
-    const jsonPick = find(u => !isWikimedia(u));
-    const wikiPick = find(u => isWikimedia(u));
-    // JSON wins if it exists anywhere in the list, even if wikimedia was first
-    const pick = jsonPick || wikiPick || ranked[0];
-    if (pick) return pick.trim();
-  }
+  const pick = pickPhoto(place);
+  if (pick) return pick;
   return staticMapThumb(place?.lng, place?.lat, token, opts);
 }

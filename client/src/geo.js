@@ -16,7 +16,8 @@ export function driveMinutes(km){
 
 export function formatDistance(km){
   if (typeof km !== 'number' || !Number.isFinite(km)) return '';
-  return km < 1 ? Math.round(km * 1000) + ' m' : km.toFixed(1) + ' km';
+  const m = Math.round(km * 1000);
+  return m < 1000 ? m + ' m' : km.toFixed(1) + ' km';
 }
 
 /**
@@ -49,9 +50,14 @@ export function nextFix(prev, fix, now = Date.now()){
   const accuracy = Number.isFinite(fix.accuracy) ? fix.accuracy : 999;
   // A first reading is better than no location at all: desktop Wi-Fi and indoor
   // cell fixes are routinely 400-5000 m. Once a precise fix exists, a vague
-  // reading still may not drag the dot away from it.
-  if (accuracy > 300 && prev && prev.accuracy <= 300) return prev;
+  // reading still may not drag the dot away from it, and an even coarser
+  // reading may not degrade an existing coarse fix.
+  if (accuracy > 300 && prev && (prev.accuracy <= 300 || accuracy > prev.accuracy)) return prev;
   if (!prev) return { lng: fix.lng, lat: fix.lat, accuracy, at: now };
+  // When a precise fix replaces a coarse fix, snap straight to it (w = 1).
+  if (accuracy <= 300 && prev.accuracy > 300) {
+    return { lng: fix.lng, lat: fix.lat, accuracy, at: now };
+  }
 
   const km = haversineKm(prev.lng, prev.lat, fix.lng, fix.lat) ?? 0;
   const since = Number.isFinite(Number(prev.at)) ? now - Number(prev.at) : 0;
@@ -86,7 +92,7 @@ export function sunsetUTC(lng, lat, date){
 }
 
 export function formatClock(utcMinutes, lng = 0){
-  const ms = Date.UTC(2000, 0, 1, Math.floor(utcMinutes / 60), Math.round(utcMinutes % 60)) - lng * 4 * 60000;
+  const ms = Date.UTC(2000, 0, 1, Math.floor(utcMinutes / 60), Math.round(utcMinutes % 60));
   return new Date(ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 }
 

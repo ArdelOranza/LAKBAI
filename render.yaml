@@ -1,4 +1,4 @@
-# Render blueprint — Lakbai (all dynamic web, no static sites)
+# Render blueprint: LakbAI API + static web apps
 services:
   - type: web
     name: lakbai-api
@@ -11,6 +11,12 @@ services:
     envVars:
       - key: NODE_VERSION
         value: "22"
+      - key: APP_ORIGIN
+        sync: false
+      - key: ADMIN_ORIGIN
+        sync: false
+      - key: ALLOWED_ORIGINS
+        sync: false
       - key: ADMIN_TOKEN
         sync: false
       - key: GEMINI_API_KEY
@@ -38,18 +44,22 @@ services:
       - key: LAKBAI_STORE
         value: supabase
 
-  - type: web
+  - type: static
     name: lakbai-app
-    runtime: node
     rootDir: client
     buildCommand: npm install && npm run build
-    startCommand: npm run preview -- --host 0.0.0.0 --port $PORT
-    healthCheckPath: /index.html
+    staticPublishPath: dist
     autoDeploy: true
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html
     envVars:
       - key: NODE_VERSION
         value: "22"
       - key: VITE_API_URL
+        sync: false
+      - key: VITE_PUBLIC_URL
         sync: false
       - key: VITE_MAPBOX_TOKEN
         sync: false
@@ -58,14 +68,16 @@ services:
       - key: VITE_SUPABASE_ANON_KEY
         sync: false
 
-  - type: web
+  - type: static
     name: lakbai-admin
-    runtime: node
     rootDir: admin
     buildCommand: npm install && npm run build
-    startCommand: npm run preview -- --host 0.0.0.0 --port $PORT
-    healthCheckPath: /index.html
+    staticPublishPath: dist
     autoDeploy: true
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html
     envVars:
       - key: NODE_VERSION
         value: "22"

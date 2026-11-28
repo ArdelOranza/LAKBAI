@@ -10,7 +10,7 @@ export const TOPICS = [
   { id: 'food', label: 'Food', icon: 'food' },
 ];
 
-// Same town anchors the chips use — only to name the town, never to rank places.
+// Same town anchors the chips use - only to name the town, never to rank places.
 const TOWNS = [
   { name: 'Dagupan', lng: 120.3431, lat: 16.0433 },
   { name: 'Lingayen', lng: 120.2315, lat: 16.0215 },
@@ -20,6 +20,14 @@ const TOWNS = [
   { name: 'Bayambang', lng: 120.3900, lat: 15.7500 },
   { name: 'Bolinao', lng: 119.8860, lat: 16.3340 },
   { name: 'Mangaldan', lng: 120.4030, lat: 16.0700 },
+  { name: 'Manaoag', lng: 120.4864, lat: 16.0439 },
+  { name: 'Binalonan', lng: 120.5944, lat: 16.0497 },
+  { name: 'Rosales', lng: 120.6328, lat: 15.8944 },
+  { name: 'San Fabian', lng: 120.4028, lat: 16.1208 },
+  { name: 'Anda', lng: 119.9519, lat: 16.2894 },
+  { name: 'Dasol', lng: 119.8806, lat: 15.9897 },
+  { name: 'Sual', lng: 120.0956, lat: 16.0669 },
+  { name: 'Tayug', lng: 120.7478, lat: 16.0267 },
 ];
 
 /** intent -> topic, so the row can show where the last answer came from. */
@@ -55,8 +63,8 @@ function questionFor(id, place, town){
  */
 export function topicTabs({ lastAi, coords, hasFix = true } = {}){
   const place = lastAi?.cards?.[0]?.name || '';
-  // Without a fix, `coords` is the province fallback centre — not the town the
-  // traveler is in — so the chips must stay province-wide rather than name it.
+  // Without a fix, `coords` is the province fallback centre - not the town the
+  // traveler is in - so the chips must stay province-wide rather than name it.
   const town = hasFix === false ? null : nearestTown(coords);
   const active = ACTIVE[String(lastAi?.intent || '')] || null;
   return TOPICS.map(t => ({

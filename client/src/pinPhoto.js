@@ -17,8 +17,8 @@ export function isStaticMap(url){
 function firstPhoto(place){
   if (!place || typeof place !== 'object') return null;
   const list = Array.isArray(place.photos) ? place.photos : [];
-  const candidate = list.find(p => typeof p === 'string' && p.trim())
-    || (typeof place.photo === 'string' && place.photo.trim() ? place.photo : null);
+  const candidate = list.find(p => typeof p === 'string' && p.trim() && !isStaticMap(p))
+    || (typeof place.photo === 'string' && place.photo.trim() && !isStaticMap(place.photo) ? place.photo : null);
   return candidate ? candidate.trim() : null;
 }
 
@@ -35,8 +35,16 @@ function pinSized(url){
   if (!/^https?:\/\/(?:[a-z0-9-]+\.)?wikimedia\.org\//i.test(url)) return url;
   const thumb = url.match(/^(.+\/thumb\/[^/]+\/[^/]+\/[^/]+\/)(\d+)px-(.+)$/i);
   if (thumb) return `${thumb[1]}120px-${thumb[3]}`;
-  const file = url.match(/\/wikipedia\/commons\/[^/]+\/[^/]+\/([^/?#]+)$/i);
-  if (file) return `https://commons.wikimedia.org/wiki/Special:FilePath/${encodeURIComponent(decodeURIComponent(file[1]))}?width=120`;
+  const file = url.match(/\/wikipedia\/commons\/[^/]+\/[^/]+\/([^/?#]+)(?:[?#].*)?$/i);
+  if (file) {
+    let name = file[1];
+    try {
+      name = decodeURIComponent(file[1]);
+    } catch {
+      // Keep raw filename when percent-encoding is malformed.
+    }
+    return `https://commons.wikimedia.org/wiki/Special:FilePath/${encodeURIComponent(name)}?width=120`;
+  }
   return url;
 }
 

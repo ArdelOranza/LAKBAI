@@ -14,6 +14,11 @@ const MAX_THREADS = 12;
 const MAX_MESSAGES = 60;
 const MAX_TITLE = 60;
 
+// Serialize cloud writes per thread across local->cloud ID promotion so
+// concurrent saves never insert duplicates or overwrite newer messages.
+const saveQueues = new Map();
+const resolvedLocalIds = new Map();
+
 function keyFor(user){
   return `lakbai.chat:${user?.id || 'guest'}`;
 }
@@ -43,7 +48,7 @@ export function threadTitle(messages = []){
 /** Keep only what a restored card can render; never the whole spot record. */
 function slimCard(card = {}){
   const out = {};
-  for (const key of ['id', 'name', 'hint', 'description', 'rating', 'reviews', 'fees', 'festival', 'tags', 'lng', 'lat', 'photo', 'visitorReviews']){
+  for (const key of ['id', 'name', 'hint', 'description', 'rating', 'reviews', 'fees', 'festival', 'tags', 'lng', 'lat', 'photo', 'photoSource', 'photoPage', 'visitorReviews']){
     if (card[key] !== undefined) out[key] = card[key];
   }
   if (Array.isArray(card.photos)) out.photos = card.photos.slice(0, 3);
@@ -72,31 +77,74 @@ export async function saveThread(user, thread = {}){
   if (!messages.some(m => m.role === 'user')) return thread;
 
   const now = new Date().toISOString();
+  const rawId = thread.id || newLocalId();
+  const existingResolved = resolvedLocalIds.get(rawId);
+  const canonicalId = existingResolved ? existingResolved.id : rawId;
   const row = {
-    id: thread.id || newLocalId(),
+    id: canonicalId,
     title: threadTitle(messages),
     messages,
-    created_at: thread.created_at || now,
+    created_at: existingResolved?.created_at || thread.created_at || now,
     updated_at: now,
   };
-  writeLocal(user, [row, ...readLocal(user).filter(t => t.id !== row.id)]);
+  writeLocal(user, [row, ...readLocal(user).filter(t => t.id !== row.id && t.id !== rawId)]);
   if (!supabase || !user) return row;
 
-  const localId = String(row.id).startsWith('local-');
-  if (!localId){
-    const { error } = await supabase.from('chat_threads').upsert({
-      id: row.id, user_id: user.id, title: row.title, messages: row.messages, updated_at: now,
-    }, { onConflict: 'id' });
-    return error ? { ...row, error: error.message } : row;
+  const localQueueKey = `${user.id}:${rawId}`;
+  const canonicalQueueKey = `${user.id}:${canonicalId}`;
+  const prevTasks = [];
+  if (saveQueues.has(localQueueKey)) prevTasks.push(saveQueues.get(localQueueKey));
+  if (canonicalQueueKey !== localQueueKey && saveQueues.has(canonicalQueueKey)){
+    prevTasks.push(saveQueues.get(canonicalQueueKey));
   }
-  const { data, error } = await supabase.from('chat_threads')
-    .insert({ user_id: user.id, title: row.title, messages: row.messages })
-    .select().single();
-  if (error) return { ...row, error: error.message };
-  if (!data || !data.id) return row;
-  const canonical = { ...row, id: data.id, created_at: data.created_at || row.created_at };
-  writeLocal(user, readLocal(user).map(t => (t.id === row.id ? canonical : t)));
-  return canonical;
+  const prev = prevTasks.length ? Promise.allSettled(prevTasks) : Promise.resolve();
+
+  const task = prev.then(async () => {
+    const mapped = resolvedLocalIds.get(rawId);
+    const targetId = mapped ? mapped.id : row.id;
+    const createdAt = mapped?.created_at || row.created_at;
+    const isLocal = String(targetId).startsWith('local-');
+    if (!isLocal){
+      const { error } = await supabase.from('chat_threads').upsert({
+        id: targetId, user_id: user.id, title: row.title, messages: row.messages, updated_at: now,
+      }, { onConflict: 'id' });
+      const out = { ...row, id: targetId, created_at: createdAt };
+      return error ? { ...out, error: error.message } : out;
+    }
+    const { data, error } = await supabase.from('chat_threads')
+      .insert({ user_id: user.id, title: row.title, messages: row.messages })
+      .select().single();
+    if (error) return { ...row, error: error.message };
+    if (!data || !data.id) return row;
+    const canonicalCreatedAt = data.created_at || row.created_at;
+    resolvedLocalIds.set(rawId, { id: data.id, created_at: canonicalCreatedAt });
+    const promotedKey = `${user.id}:${data.id}`;
+    const tail = saveQueues.get(localQueueKey) || task;
+    const existingPromoted = saveQueues.get(promotedKey);
+    const chainedTail = existingPromoted && existingPromoted !== tail
+      ? Promise.allSettled([existingPromoted, tail])
+      : tail;
+    saveQueues.set(promotedKey, chainedTail);
+    chainedTail.finally(() => {
+      if (saveQueues.get(promotedKey) === chainedTail) saveQueues.delete(promotedKey);
+    });
+    const currentLocal = readLocal(user);
+    const latest = currentLocal.find(t => t.id === row.id);
+    const canonical = latest
+      ? { ...latest, id: data.id, created_at: canonicalCreatedAt }
+      : { ...row, id: data.id, created_at: canonicalCreatedAt };
+    writeLocal(user, [canonical, ...currentLocal.filter(t => t.id !== row.id && t.id !== data.id)]);
+    return canonical;
+  });
+
+  saveQueues.set(canonicalQueueKey, task);
+  if (localQueueKey !== canonicalQueueKey) saveQueues.set(localQueueKey, task);
+  try {
+    return await task;
+  } finally {
+    if (saveQueues.get(canonicalQueueKey) === task) saveQueues.delete(canonicalQueueKey);
+    if (localQueueKey !== canonicalQueueKey && saveQueues.get(localQueueKey) === task) saveQueues.delete(localQueueKey);
+  }
 }
 
 /** Account history merged with the local mirror, newest first. */
@@ -113,8 +161,24 @@ export async function listThreads(user){
   if (error) return sortThreads(local);
   const byId = new Map();
   for (const t of local) if (t && t.id) byId.set(t.id, t);
-  for (const t of (data || [])) if (t && t.id) byId.set(t.id, t); // cloud wins
-  return sortThreads([...byId.values()]).slice(0, MAX_THREADS);
+  for (const t of (data || [])){
+    if (!t || !t.id) continue;
+    const existing = byId.get(t.id);
+    if (!existing){
+      byId.set(t.id, t);
+      continue;
+    }
+    const cloudTime = Date.parse(t.updated_at || '') || 0;
+    const localTime = Date.parse(existing.updated_at || '') || 0;
+    const cloudCount = Array.isArray(t.messages) ? t.messages.length : 0;
+    const localCount = Array.isArray(existing.messages) ? existing.messages.length : 0;
+    if (cloudTime > localTime || (cloudTime === localTime && cloudCount >= localCount)){
+      byId.set(t.id, t);
+    }
+  }
+  const merged = sortThreads([...byId.values()]).slice(0, MAX_THREADS);
+  writeLocal(user, merged);
+  return merged;
 }
 
 /**

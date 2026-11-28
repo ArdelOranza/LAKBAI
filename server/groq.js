@@ -1,4 +1,4 @@
-// Groq (OpenAI-compatible) — the last model provider in the chain.
+// Groq (OpenAI-compatible) - the last model provider in the chain.
 //
 // Used when Gemini's quota is exhausted and the lite model is unavailable too.
 // Same contract as callGeminiForPlan(sys, msg): returns the raw JSON string.
@@ -22,6 +22,8 @@ async function callGroq(system, payload, opts = {}){
     maxTokens: opts.maxTokens || DEFAULT_MAX_TOKENS,
     label: 'Groq',
     missingKeyMessage: 'Missing GROQ_API_KEY',
+    timeoutMs: opts.timeoutMs,
+    signal: opts.signal,
   });
 }
 

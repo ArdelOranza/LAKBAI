@@ -1,7 +1,7 @@
 /**
  * Terminals that go to Pangasinan (Metro Manila districts + Luzon regional
  * hubs), joined with curated coordinates so answers can be ranked by where the
- * traveler actually is. The source file has no coordinates — see
+ * traveler actually is. The source file has no coordinates - see
  * data/terminal-coords.json for how each point was compiled and how precise it
  * is.
  *
@@ -120,10 +120,12 @@ for (const row of LTFRB.luzon_terminals_going_to_pangasinan){
   });
 }
 
-const DEST_NAMES = [...new Set(
-  TERMINALS.flatMap(t => t.destinations)
-    .map(d => clean(d).replace(/\s*\([^)]*\)/g, ''))
-    .filter(d => d.length > 2 && !/^all /i.test(d)),
+const DEST_NAMES = [...new Set([
+  ...TERMINALS.flatMap(t => t.destinations),
+  ...TERMINALS.filter(t => t.side === 'pangasinan').map(t => t.area),
+]
+  .map(d => clean(d).replace(/\s*\([^)]*\)/g, ''))
+  .filter(d => d.length > 2 && !/^all /i.test(d))
 )].sort((a, b) => b.length - a.length);
 
 // A bare town name ("Dagupan") must reach its directory name ("Dagupan City").
@@ -193,15 +195,29 @@ function matchTerminals(message, proximity, limit = 5){
   if (dest){
     const want = norm(dest);
     const wantBase = norm(dest.replace(/\s+City$/i, ''));
-    const serving = rows.filter(r => r.destinations.some(d => {
-      const key = norm(d);
-      return key.includes(want) || (wantBase.length > 2 && key.includes(wantBase));
-    }));
+    const serving = rows.filter(r => {
+      if (r.side === 'pangasinan'){
+        const areaKey = norm(r.area);
+        const nameKey = norm(r.name);
+        return areaKey.includes(want) || nameKey.includes(want)
+          || (wantBase.length > 2 && (areaKey.includes(wantBase) || nameKey.includes(wantBase)));
+      }
+      return r.destinations.some(d => {
+        const key = norm(d);
+        return key.includes(want) || (wantBase.length > 2 && key.includes(wantBase));
+      });
+    });
     // Only narrow when the destination actually matches. A named origin that
     // has no row serving that destination must not be back-filled with its
-    // unrelated schedules — that reads as a route which does not exist.
-    if (serving.length) rows = serving;
-    else if (areas.length) return [];
+    // unrelated schedules - that reads as a route which does not exist.
+    if (serving.length){
+      rows = serving;
+      if (!here && !areas.length){
+        rows = rows.slice().sort((a, b) => (a.side === 'pangasinan' ? 0 : 1) - (b.side === 'pangasinan' ? 0 : 1));
+      }
+    } else if (areas.length) {
+      return [];
+    }
   }
 
   if (here){
@@ -234,7 +250,7 @@ function rowLine(r){
 
 function terminalFacts(message, proximity, hasFix = true){
   // With no fix the client sends its province fallback point, which must never
-  // be ranked as "where the traveler is" — drop it before matching.
+  // be ranked as "where the traveler is" - drop it before matching.
   const fix = hasFix === false ? '' : proximity;
   const rows = matchTerminals(message, fix);
   if (!rows.length) return null;
@@ -258,7 +274,7 @@ function terminalAnswer(facts){
     const bits = [r.area];
     if (r.distanceKm != null) bits.push(`≈ ${r.distanceKm.toFixed(1)} km`);
     if (ratingText(r)) bits.push(ratingText(r));
-    out.push('', `**${r.name}** — ${bits.join(' · ')}`, r.address);
+    out.push('', `**${r.name}** - ${bits.join(' · ')}`, r.address);
     if (r.phone) out.push(r.phone);
     if (r.operators.length) out.push(`Operators: ${r.operators.slice(0, 4).join(', ')}`);
     if (r.schedule) out.push(r.schedule);
@@ -322,12 +338,12 @@ function groundTerminalAnswer(answer, facts){
   if (!text) return { answer: terminalAnswer(facts), grounded: false };
 
   const allowed = facts.text + '\n' + terminalAnswer(facts);
-  const allowedDigits = digits(allowed);
+  const allowedPhones = new Set(extractPhones(allowed).map(digits));
   const allowedMoney = new Set(extractMoney(allowed));
   const allowedKm = new Set(extractKm(allowed).map(n => n.toFixed(1)));
   const allowedFigures = figuresIn(allowed);
 
-  const badPhone = extractPhones(text).some(p => !allowedDigits.includes(digits(p)));
+  const badPhone = extractPhones(text).some(p => !allowedPhones.has(digits(p)));
   const badMoney = extractMoney(text).some(m => !allowedMoney.has(m));
   const badKm = extractKm(text).some(n => !allowedKm.has(n.toFixed(1)));
   // A rating or any unit-bound figure must come from the rows too: the old
@@ -337,8 +353,8 @@ function groundTerminalAnswer(answer, facts){
   // claims: the rows carry real times and wording, so anything else is invented.
   const allowedTimes = new Set(clockTimes(allowed));
   const badClock = clockTimes(text).some(t => !allowedTimes.has(t));
-  const allowedLower = allowed.toLowerCase();
-  const badFrequency = [...text.matchAll(FREQUENCY)].some(m => !allowedLower.includes(freqKey(m[0])));
+  const allowedFreqs = new Set([...allowed.matchAll(FREQUENCY)].map(m => freqKey(m[0])));
+  const badFrequency = [...text.matchAll(FREQUENCY)].some(m => !allowedFreqs.has(freqKey(m[0])));
   const badName = boldNames(text).some(n => {
     const key = norm(n);
     return !facts.rows.some(r => norm(r.name).includes(key) || norm(r.area).includes(key));

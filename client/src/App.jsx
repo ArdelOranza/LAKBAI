@@ -3,8 +3,11 @@ import { Eye, EyeOff } from 'lucide-react';
 import { AuthProvider, useAuth } from './AuthContext.jsx';
 import { Toast, TabBar, PrimaryBtn, TextField, useAutoToast } from './ui.jsx';
 import Logo from './logo.jsx';
-import { readLocalPrefs, loadPrefs } from './prefs.js';
+import { loadPrefs } from './prefs.js';
 import { clearHomeCache } from './homeCache.js';
+import { flushOutbox, clearLocalPlans } from './store.js';
+import { sessionClear } from './sessionCache.js';
+import { friendlyAuthError } from './authErrors.js';
 import { nextFix } from './geo.js';
 import { tabFromSearch } from './deepLink.js';
 import { warmUp } from './warmup.js';
@@ -54,7 +57,7 @@ export class ScreenErrorBoundary extends Component {
         <div style={{ flex:1, display:'grid', placeItems:'center', padding:24 }}>
           <div style={{ maxWidth:320, textAlign:'center' }}>
             <h1 style={{ fontSize:20 }}>This screen couldn’t load</h1>
-            <p style={{ color:'var(--muted-ink)', fontSize:14 }}>Give it another go below — the rest of the app still works.</p>
+            <p style={{ color:'var(--muted-ink)', fontSize:14 }}>Give it another go below - the rest of the app still works.</p>
             <button type="button" onClick={() => { this.setState({ error: null }); this.props.onReset?.(); }}>Back to home</button>
           </div>
         </div>
@@ -80,6 +83,8 @@ function Shell(){
   // Last accepted fix, kept outside state so watch/one-shot callbacks share the
   // same smoothing history.
   const bestFixRef = useRef(null);
+  // Track previous signed-in user id so initial !user mount never wipes PWA ?tab= deep links.
+  const prevUserRef = useRef(user?.id || null);
   // In-app driving guidance replaces the old google.com/maps tab hand-off, so
   // one sheet lives above every screen and any of them can open it.
   const [routePlace, setRoutePlace] = useState(null);
@@ -135,13 +140,33 @@ function Shell(){
   }, []);
 
   // Boot work: wake a sleeping API and pull the latest admin photos onto the
-  // device before the traveler asks for anything. Fire-and-forget — the UI is
+  // device before the traveler asks for anything. Fire-and-forget: the UI is
   // never gated on it (a cold Render instance can take ~30-60s to answer).
   useEffect(() => { warmUp().catch(() => {}); }, []);
 
+  useEffect(() => {
+    if (!user) return undefined;
+    flushOutbox(user).catch(() => {});
+    const onOnline = () => { flushOutbox(user).catch(() => {}); };
+    window.addEventListener('online', onOnline);
+    return () => window.removeEventListener('online', onOnline);
+  }, [user?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    const prev = prevUserRef.current;
+    const cur = user?.id || null;
+    prevUserRef.current = cur;
+    if (prev && !cur) {
+      setStack([]);
+      setTab('home');
+      setPrefsStage(false);
+      setRoutePlace(null);
+    }
+  }, [user?.id]);
+
   useEffect(() => {  // LIVE touring GPS (high-accuracy, smoothed, accuracy-gated)
     // 'geolocation' in navigator can be true while geolocation itself is null
-    // (test DOMs, hardened browsers) — require the callable API.
+    // (test DOMs, hardened browsers), so require the callable API.
     const geo = navigator.geolocation;
     if (typeof geo?.watchPosition !== 'function') return;
     let highId = null;
@@ -186,27 +211,40 @@ function Shell(){
     };
   }, [acceptFix]);
 
-  // first real session → preferences onboarding once (unless already filled
-  // locally OR remotely — a fresh device must still see the cloud's chips).
+  // first real session -> preferences onboarding once (unless already filled
+  // locally OR remotely: a fresh device must still see the cloud's chips).
   useEffect(() => {
     if (!user || prefsStage || recovery) return;
     if (localStorage.getItem(`lakbai.prefsSeen:${user.id}`)) return;
     let alive = true;
     loadPrefs(user)
-      .then(p => { if (alive && (p.preferences || []).length === 0) setPrefsStage(true); })
-      .catch(() => { if (alive) setPrefsStage(true); });
+      .then(p => {
+        if (!alive) return;
+        if ((p?.preferences || []).length > 0) {
+          try { localStorage.setItem(`lakbai.prefsSeen:${user.id}`, '1'); } catch { /* storage full */ }
+        } else {
+          setPrefsStage(true);
+        }
+      })
+      .catch(() => {});
     return () => { alive = false; };
   }, [user?.id, recovery]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Every screen render (loading, recovery, auth gates, tabs, stacked screens)
   // goes through this guard: one bad screen must degrade to a fallback for that
   // screen only, never a dead app shell.
-  const reset = () => { setStack([]); setTab('home'); setPrefsStage(false); };
+  const reset = () => { setStack([]); setTab('home'); setPrefsStage(false); setAuthStage(null); setRoutePlace(null); };
   // Changing tab/stack/refresh retries a screen that had crashed. The key
   // remounts a boundary whose subtree identity changed (e.g. the route sheet).
   const resetKey = `${tab}:${stack.length}:${stack[stack.length - 1]?.name || ''}:${refreshKey}`;
   const guard = (children, key, onReset = reset) => (
     <ScreenErrorBoundary key={key} onReset={onReset} resetKey={resetKey}>{children}</ScreenErrorBoundary>
+  );
+  const wrapSignedOut = content => (
+    <Fragment>
+      <Toast toast={toast} onClose={() => setToast(null)} />
+      {content}
+    </Fragment>
   );
 
   if (loading) return guard(
@@ -230,31 +268,54 @@ function Shell(){
   );
 
   // Password-reset recovery: the reset link mints a real session. Don't
-  // drop the traveler into the app — ask for a new password first.
-  if (recovery) return guard(<SetPassword onDone={() => { clearRecovery(); setPrefsStage(false); }} updatePassword={updatePassword}/>); // recovery exit must also drop a stranded onboarding state
-
+  // drop the traveler into the app; ask for a new password first.
+  if (recovery) return wrapSignedOut(guard(
+    <SetPassword onDone={() => { clearRecovery(); setPrefsStage(false); }} updatePassword={updatePassword}/>
+  )); // recovery exit must also drop a stranded onboarding state
 
   const prefsOnce = checked => (
-    <Preferences onContinue={p => { if (user) localStorage.setItem(`lakbai.prefsSeen:${user.id}`, '1'); setPrefsStage(false); checked && checked(); }}/>
+    <Preferences
+      showToast={showToast}
+      onContinue={() => { if (user) localStorage.setItem(`lakbai.prefsSeen:${user.id}`, '1'); setPrefsStage(false); checked && checked(); }}
+    />
   );
 
   if (!user){
-    if (prefsStage) return guard(prefsOnce(() => setStack([])));
-    if (authStage === 'signup') return guard(<SignUp onAuthed={(stage, detail, email) => {
-      // Supabase needs the signup email confirmed before the first login. Send
-      // the traveler to Log In with the reason (and their email, so "Resend"
-      // works straight away) instead of dropping them back on the intro.
-      if (stage === 'confirm') {
-        setAuthNotice({ text: detail || 'Check your email to confirm your account, then log in.', email: email || '' });
-        setAuthStage('login');
-        return;
-      }
-      setAuthStage(null);
-    }} onSwitchToLogin={() => setAuthStage('login')} />);
-    if (authStage === 'login') return guard(<LogIn notice={authNotice?.text} defaultEmail={authNotice?.email} onAuthed={() => { setAuthNotice(null); setAuthStage(null); }} onSwitchToSignup={() => setAuthStage('signup')} />);
-    return guard(<Splash onGetStarted={() => setAuthStage('signup')} onLogIn={() => setAuthStage('login')} />);
+    if (authStage === 'signup') return wrapSignedOut(guard(
+      <SignUp
+        onAuthed={(stage, detail, email) => {
+          // Supabase needs the signup email confirmed before the first login. Send
+          // the traveler to Log In with the reason (and their email, so "Resend"
+          // works straight away) instead of dropping them back on the intro.
+          if (stage === 'confirm') {
+            setAuthNotice({ text: detail || 'Check your email to confirm your account, then log in.', email: email || '' });
+            setAuthStage('login');
+            return;
+          }
+          setAuthNotice(null);
+          setAuthStage(null);
+        }}
+        onSwitchToLogin={() => { setAuthNotice(null); setAuthStage('login'); }}
+        onBack={() => { setAuthNotice(null); setAuthStage(null); }}
+      />
+    ));
+    if (authStage === 'login') return wrapSignedOut(guard(
+      <LogIn
+        notice={authNotice?.text}
+        defaultEmail={authNotice?.email}
+        onAuthed={() => { setAuthNotice(null); setAuthStage(null); }}
+        onSwitchToSignup={() => { setAuthNotice(null); setAuthStage('signup'); }}
+        onBack={() => { setAuthNotice(null); setAuthStage(null); }}
+      />
+    ));
+    return wrapSignedOut(guard(
+      <Splash
+        onGetStarted={() => { setAuthNotice(null); setAuthStage('signup'); }}
+        onLogIn={() => { setAuthNotice(null); setAuthStage('login'); }}
+      />
+    ));
   }
-  if (prefsStage) return guard(prefsOnce(() => setStack([])));
+  if (prefsStage) return wrapSignedOut(guard(prefsOnce(() => setStack([]))));
 
   // A tab tap must clear the stack, otherwise a tab change while a detail is
   // open is invisible (stuck on the old detail). Screens call setTab directly,
@@ -266,7 +327,9 @@ function Shell(){
     try { await signOut(); } catch { /* already signed out */ }
     // The feed is account data: a shared device must not show it after logout.
     clearHomeCache(user);
-    setStack([]); setTab('home'); setPrefsStage(false); setAuthStage(null); setAuthNotice(null);
+    clearLocalPlans?.(user);
+    sessionClear?.();
+    setStack([]); setTab('home'); setPrefsStage(false); setRoutePlace(null); setAuthStage(null); setAuthNotice(null);
   };
   const top = stack[stack.length - 1];
   const hasFix = !(coords.lng === FALLBACK_CENTER.lng && coords.lat === FALLBACK_CENTER.lat);
@@ -277,7 +340,7 @@ function Shell(){
   else if (top?.name === 'events') body = <Events {...screenProps}/>;
   else if (top?.name === 'detail') body = <PlaceDetail place={top.place} {...screenProps}/>;
   else if (top?.name === 'emergency') body = <Emergency {...screenProps}/>;
-  else if (top?.name === 'prefs-edit') body = <Preferences onBack={pop} onContinue={pop}/>;
+  else if (top?.name === 'prefs-edit') body = <Preferences onBack={pop} onContinue={pop} showToast={showToast}/>;
   else if (top?.name === 'profileEdit') body = <ProfileEdit {...screenProps}/>;
   else if (top?.name === 'itineraries') body = <Itineraries {...screenProps}/>;
   else if (top?.name === 'myReviews') body = <MyReviews {...screenProps}/>;
@@ -314,7 +377,7 @@ function Shell(){
 }
 
 // Minimal set-new-password step for a recovery session. Reuses the same
-// card styling as LogIn/SignUp — no full account-recovery UI.
+// card styling as LogIn/SignUp without a full account-recovery UI.
 function SetPassword({ onDone, updatePassword }){
   const [pw, setPw] = useState('');
   const [confirm, setConfirm] = useState('');
@@ -327,12 +390,13 @@ function SetPassword({ onDone, updatePassword }){
   // Enter submits the form (no <form>, so wire it explicitly).
   const onEnter = e => { if (e.key === 'Enter'){ e.preventDefault(); submit(); } };
   async function submit(){
+    if (busy) return;
     if (String(pw || '').length < 8) { setErr('Password must be at least 8 characters.'); return; }
     if (pw !== confirm) { setErr('Passwords do not match.'); return; }
     setBusy(true); setErr(null);
     let res;
     try { res = await updatePassword(pw); }
-    catch (e) { res = { error: String(e?.message || e) }; }
+    catch (e) { res = { error: friendlyAuthError(String(e?.message || e)) }; }
     finally { setBusy(false); }
     if (res.error) { setErr(res.error); return; }
     onDone?.(); // session already cleared in AuthContext; land on Splash/Log In
@@ -349,8 +413,9 @@ function SetPassword({ onDone, updatePassword }){
           id="set-password-input"
           testid="set-password"
           type={show.pw ? 'text' : 'password'}
+          autoComplete="new-password"
           value={pw}
-          onChange={e => setPw(e.target.value)}
+          onChange={e => { setPw(e.target.value); setErr(null); }}
           onKeyDown={onEnter}
           disabled={busy}
           trailing={(
@@ -364,8 +429,9 @@ function SetPassword({ onDone, updatePassword }){
           id="set-password-confirm-input"
           testid="set-password-confirm"
           type={show.confirm ? 'text' : 'password'}
+          autoComplete="new-password"
           value={confirm}
-          onChange={e => setConfirm(e.target.value)}
+          onChange={e => { setConfirm(e.target.value); setErr(null); }}
           onKeyDown={onEnter}
           disabled={busy}
           trailing={(

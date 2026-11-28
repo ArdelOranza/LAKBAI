@@ -8,7 +8,7 @@ import { chat } from '../api.js';
 import { fetchSpots } from '../spots.js';
 import { cardFor, cardsFromMore, cardPlace } from '../chatCards.js';
 import { answerLead } from '../chatAnswer.js';
-import { latestThread, listThreads, saveThread, cleanMessages, cachedThreads } from '../chatStore.js';
+import { listThreads, saveThread, cleanMessages, cachedThreads } from '../chatStore.js';
 import { placeImage, mapboxToken } from '../staticMap.js';
 import { MdText } from '../mdText.jsx';
 import AiAvatar from '../aiAvatar.jsx';
@@ -26,7 +26,7 @@ import Logo from '../logo.jsx';
 // import AiBackdrop from '../AiBackdrop.jsx'; // parked: the chat background stays plain
 
 // Short on purpose: say what the assistant is for, not everything it can do.
-// Fares and terminals are answered when asked — they are not advertised here.
+// Fares and terminals are answered when asked; they are not advertised here.
 const WELCOME = { id:'welcome', role:'ai', text:"Hi! I'm LakbAI. I'm here to help you travel around Pangasinan — ask me about places, food, fees, or a day trip." };
 /**
  * The greeting is UI copy, not conversation history. A thread that opened with
@@ -45,6 +45,9 @@ const STARTERS = [
   'Fees at Balungao zipline',
 ];
 const MAP_TOKEN = mapboxToken();
+const SWITCHING_USER = Symbol('switching-user');
+const LogoIcon = ({ size = 12 }) => <Logo size={size}/>;
+const CHIP_ICON = { plan: LogoIcon, more: MapPin, beach: LogoIcon, festival: Ticket, food: MapPin };
 let uid = 0;
 const nid = () => 'm' + (++uid);
 const signatureOf = (messages, id) => `${id || ''}:${messages.length}:${messages[messages.length - 1]?.id || ''}`;
@@ -70,20 +73,29 @@ function distanceLine(km){
 }
 
 function ChatHero({ card, coords, hasFix = true, user, showToast, push, saved, onSaved, openDirections }){
+  const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
   const km = hasFix ? haversineKm(coords.lng, coords.lat, card.lng, card.lat) : null;
   const img = placeImage(card, MAP_TOKEN);
   const place = cardPlace(card);
 
   async function add(e){
     e.stopPropagation();
-    if (saved) return;
-    const res = await saveFavorite(user, {
-      id: card.id, name: card.name, lng: card.lng, lat: card.lat,
-      photo: place.photo, categories: place.categories,
-    });
-    if (res.error) { showToast('Sign in to save', 'error', res.error); return; }
-    onSaved(card);
-    showToast('Added to Trip');
+    if (saved || savingRef.current) return;
+    savingRef.current = true;
+    setSaving(true);
+    try {
+      const res = await saveFavorite(user, {
+        id: card.id, name: card.name, lng: card.lng, lat: card.lat,
+        photo: place.photo, categories: place.categories,
+      });
+      if (res.error) { showToast('Sign in to save', 'error', res.error); return; }
+      onSaved(card);
+      showToast('Added to Trip');
+    } finally {
+      savingRef.current = false;
+      setSaving(false);
+    }
   }
   function directions(e){
     e.stopPropagation();
@@ -98,7 +110,7 @@ function ChatHero({ card, coords, hasFix = true, user, showToast, push, saved, o
       onClick={() => push({ name:'detail', place })}
       role="button"
       tabIndex={0}
-      onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); push({ name:'detail', place }); } }}
+      onKeyDown={e => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); push({ name:'detail', place }); } }}
     >
       <div className="chat-hero-media">
         {img
@@ -137,7 +149,7 @@ function ChatHero({ card, coords, hasFix = true, user, showToast, push, saved, o
           data-testid="chat-card-save"
           className="chat-hero-save"
           onClick={add}
-          disabled={saved}
+          disabled={saved || saving}
         >
           {saved ? <><CircleCheck size={16}/> Added to Trip</> : <><Plus size={16}/> Add to Trip</>}
         </button>
@@ -147,6 +159,8 @@ function ChatHero({ card, coords, hasFix = true, user, showToast, push, saved, o
 }
 
 function ChatRow({ card, coords, hasFix = true, user, push, showToast, saved, onSaved }){
+  const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
   const km = hasFix ? haversineKm(coords.lng, coords.lat, card.lng, card.lat) : null;
   const img = placeImage(card, MAP_TOKEN);
   const place = cardPlace(card);
@@ -158,14 +172,21 @@ function ChatRow({ card, coords, hasFix = true, user, push, showToast, saved, on
 
   async function add(e){
     e.stopPropagation();
-    if (saved) return;
-    const res = await saveFavorite(user, {
-      id: card.id, name: card.name, lng: card.lng, lat: card.lat,
-      photo: place.photo, categories: place.categories,
-    });
-    if (res.error) { showToast('Sign in to save', 'error', res.error); return; }
-    onSaved(card);
-    showToast('Added to Trip');
+    if (saved || savingRef.current) return;
+    savingRef.current = true;
+    setSaving(true);
+    try {
+      const res = await saveFavorite(user, {
+        id: card.id, name: card.name, lng: card.lng, lat: card.lat,
+        photo: place.photo, categories: place.categories,
+      });
+      if (res.error) { showToast('Sign in to save', 'error', res.error); return; }
+      onSaved(card);
+      showToast('Added to Trip');
+    } finally {
+      savingRef.current = false;
+      setSaving(false);
+    }
   }
 
   return (
@@ -175,7 +196,7 @@ function ChatRow({ card, coords, hasFix = true, user, push, showToast, saved, on
       onClick={() => push({ name:'detail', place })}
       role="button"
       tabIndex={0}
-      onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); push({ name:'detail', place }); } }}
+      onKeyDown={e => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); push({ name:'detail', place }); } }}
     >
       <div className="chat-row-media">
         {img
@@ -191,7 +212,7 @@ function ChatRow({ card, coords, hasFix = true, user, push, showToast, saved, on
         data-testid="chat-row-save"
         className="chat-row-save"
         onClick={add}
-        disabled={saved}
+        disabled={saved || saving}
         aria-label={saved ? card.name + ' added to Trip' : 'Add ' + card.name + ' to Trip'}
       >
         {saved ? <CircleCheck size={15}/> : <Plus size={16}/>}
@@ -212,7 +233,7 @@ export default function ChatTab({ user, coords, hasFix = true, push, setTab, sho
       threads,
       latest,
       thread: latest
-        ? { id: latest.id, created_at: latest.created_at }
+        ? { id: latest.id, created_at: latest.created_at, updated_at: latest.updated_at }
         : { id: newThreadId(), created_at: new Date().toISOString() },
     };
   });
@@ -234,6 +255,7 @@ export default function ChatTab({ user, coords, hasFix = true, push, setTab, sho
   const savedSigRef = useRef(initial.latest ? signatureOf(initial.latest.messages, initial.latest.id) : '');
   const msgsRef = useRef(msgs);
   msgsRef.current = msgs;
+  const nearBottomRef = useRef(true);
   // Any local edit (send, new chat, open another thread) wins over a cloud row
   // that was already in flight when it happened.
   const dirtyRef = useRef(false);
@@ -241,9 +263,42 @@ export default function ChatTab({ user, coords, hasFix = true, push, setTab, sho
   // flight must survive that, so they track a generation instead of the id.
   const genRef = useRef(0);
   const activeUserRef = useRef(user?.id);
+  const msgsUserRef = useRef(user?.id);
+  const abortRef = useRef(null);
+  const recogRef = useRef(null);
 
-  useEffect(() => { listRef.current && (listRef.current.scrollTop = listRef.current.scrollHeight); }, [msgs, busy]);
+  function stop(){ abortRef.current?.abort(new Error('stopped by traveler')); }
+  function onLogScroll(){
+    const el = listRef.current;
+    if (!el) return;
+    nearBottomRef.current = (el.scrollHeight - el.scrollTop - el.clientHeight) <= 120;
+  }
+
+  useEffect(() => {
+    const el = listRef.current;
+    if (el && nearBottomRef.current) el.scrollTop = el.scrollHeight;
+  }, [msgs, busy]);
   useEffect(() => { fetchSpots().then(setSpots).catch(() => {}); }, []);
+
+  // Abort any in-flight request or speech recognition on unmount.
+  useEffect(() => () => {
+    abortRef.current?.abort(new Error('unmounted'));
+    abortRef.current = null;
+    try { recogRef.current?.stop(); } catch { /* ignore */ }
+  }, []);
+
+  // Close menus on Escape.
+  useEffect(() => {
+    if (!menu && !starters) return;
+    const onKey = e => {
+      if (e.key === 'Escape'){
+        setMenu(false);
+        setStarters(false);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [menu, starters]);
 
   // Reconcile with the account history in the background. The screen already
   // shows the local mirror, so a slow or failed network never blanks it.
@@ -251,31 +306,49 @@ export default function ChatTab({ user, coords, hasFix = true, push, setTab, sho
     let alive = true;
     const userId = user?.id;
     if (activeUserRef.current !== userId){
-      // A different account: swap to that account's mirror before merging.
+      // A different account: stop active requests and swap to that account's
+      // mirror before reconciling with cloud history.
       activeUserRef.current = userId;
+      msgsUserRef.current = SWITCHING_USER;
+      stop();
+      abortRef.current = null;
+      setBusy(false);
+      setSavedIds(new Set());
+      nearBottomRef.current = true;
+      genRef.current += 1;
       const threads = cachedThreads(user);
       const latest = threads.find(t => Array.isArray(t.messages) && t.messages.length) || null;
       dirtyRef.current = false;
       if (latest) seedUid(latest.messages);
+      const nextMsgs = withWelcome(latest?.messages);
+      msgsRef.current = nextMsgs;
       setHistory(threads);
-      setMsgs(withWelcome(latest?.messages));
+      setMsgs(nextMsgs);
       threadRef.current = latest
-        ? { id: latest.id, created_at: latest.created_at }
+        ? { id: latest.id, created_at: latest.created_at, updated_at: latest.updated_at }
         : { id: newThreadId(), created_at: new Date().toISOString() };
       savedSigRef.current = latest ? signatureOf(latest.messages, latest.id) : '';
-      return () => { alive = false; };
     }
-    Promise.all([latestThread(user), listThreads(user)]).then(([latest, threads]) => {
+    listThreads(user).then(threads => {
       if (!alive) return;
-      setHistory(threads || []);
+      const list = threads || [];
+      setHistory(list);
+      const latest = list.find(t => Array.isArray(t.messages) && t.messages.length) || null;
       if (!latest || !Array.isArray(latest.messages) || !latest.messages.length) return;
       if (dirtyRef.current) return;
       const current = msgsRef.current;
       const sameThread = latest.id === threadRef.current?.id;
-      const cloudIsNewer = !sameThread || latest.messages.length > current.length;
+      const cloudTime = Date.parse(latest.updated_at || '') || 0;
+      const localTime = Date.parse(threadRef.current?.updated_at || '') || 0;
+      const cloudLastId = latest.messages[latest.messages.length - 1]?.id;
+      const localLastId = current[current.length - 1]?.id;
+      const cloudIsNewer = !sameThread
+        || latest.messages.length > current.length
+        || cloudTime > localTime
+        || (cloudTime === localTime && Boolean(cloudLastId) && cloudLastId !== localLastId);
       if (!cloudIsNewer) return;
       seedUid(latest.messages);
-      threadRef.current = { id: latest.id, created_at: latest.created_at };
+      threadRef.current = { id: latest.id, created_at: latest.created_at, updated_at: latest.updated_at };
       savedSigRef.current = signatureOf(latest.messages, latest.id);
       setMsgs(withWelcome(latest.messages));
     }).catch(() => { /* the local mirror already holds the chat */ });
@@ -285,19 +358,27 @@ export default function ChatTab({ user, coords, hasFix = true, push, setTab, sho
   // Persist after every settled change. Loading placeholders are stripped and
   // the signature guard avoids rewriting the same state twice.
   useEffect(() => {
+    if (msgsUserRef.current !== user?.id){
+      if (msgs !== msgsRef.current) return;
+      msgsUserRef.current = user?.id;
+    }
     const messages = cleanMessages(msgs);
     if (!messages.some(m => m.role === 'user')) return;
     const id = threadRef.current?.id;
+    const gen = genRef.current;
     const sig = signatureOf(messages, id);
     if (sig === savedSigRef.current) return;
     savedSigRef.current = sig;
     saveThread(user, { ...(threadRef.current || {}), messages }).then(saved => {
       if (!saved || !saved.id) return;
       const previousId = id;
-      if (saved.id !== previousId){
-        threadRef.current = { ...(threadRef.current || {}), id: saved.id, created_at: saved.created_at };
-        savedSigRef.current = signatureOf(saved.messages || messages, saved.id);
+      if (genRef.current === gen && threadRef.current?.id === previousId){
+        threadRef.current = { ...(threadRef.current || {}), id: saved.id, created_at: saved.created_at, updated_at: saved.updated_at };
+        if (saved.id !== previousId){
+          savedSigRef.current = signatureOf(saved.messages || messages, saved.id);
+        }
       }
+      if (activeUserRef.current !== user?.id) return;
       setHistory(prev => [
         { id: saved.id, title: saved.title, messages: saved.messages, created_at: saved.created_at, updated_at: saved.updated_at },
         ...prev.filter(t => t.id !== saved.id && t.id !== previousId),
@@ -315,10 +396,19 @@ export default function ChatTab({ user, coords, hasFix = true, push, setTab, sho
     return () => { alive = false; };
   }, [user?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
-    const up = () => setOnline(true), down = () => setOnline(false);
+    let alive = true;
+    const up = () => {
+      setOnline(true);
+      checkAiStatus().then(ok => { if (alive) setAiDown(!ok); }).catch(() => {});
+    };
+    const down = () => setOnline(false);
     window.addEventListener('online', up);
     window.addEventListener('offline', down);
-    return () => { window.removeEventListener('online', up); window.removeEventListener('offline', down); };
+    return () => {
+      alive = false;
+      window.removeEventListener('online', up);
+      window.removeEventListener('offline', down);
+    };
   }, []);
   // Keep the status dot honest: ask the server whether the model path is usable
   // on mount, so a tripped breaker or an unreachable API reads red before the
@@ -329,12 +419,12 @@ export default function ChatTab({ user, coords, hasFix = true, push, setTab, sho
     return () => { alive = false; };
   }, []);
 
-  const abortRef = useRef(null);
   async function send(text){
     const q = clampMessage(text ?? input);
     if (!q || busy) return;
     setInput('');
     setStarters(false);
+    nearBottomRef.current = true;
     dirtyRef.current = true;
     const gen = genRef.current;
     const stillCurrent = () => genRef.current === gen;
@@ -345,14 +435,17 @@ export default function ChatTab({ user, coords, hasFix = true, push, setTab, sho
     try {
       const out = await chat(q, proximityOf(coords, hasFix), ctrl.signal, {
         // Where they are travels as proximity; this adds who they are, what
-        // they said they like, and their local time — built on every send so
+        // they said they like, and their local time, built on every send so
         // the hour is never stale.
         context: buildChatContext({ user, prefs: readLocalPrefs(user) }),
         hasFix,
       });
       // The traveler may have opened another thread while this was in flight;
       // its answer belongs to the archived one, not to the new screen.
-      if (ctrl.signal.aborted || !stillCurrent()) return;
+      if (ctrl.signal.aborted || !stillCurrent()){
+        if (stillCurrent()) setMsgs(m => m.filter(x => !x.loading));
+        return;
+      }
       // A reply the model actually produced clears the red dot; a dataset-only
       // answer (breaker armed) leaves it as the mount check set it.
       if (out.source === 'dataset+ai') setAiDown(false);
@@ -365,28 +458,39 @@ export default function ChatTab({ user, coords, hasFix = true, push, setTab, sho
         // The intent is what decides which topic tab lights up and which chips
         // come next, so it has to live on the message, not just in this call.
         intent: out.intent || '',
-        text: out.answer || 'I could not find that — ask me about Pangasinan travel.',
+        text: out.answer || 'I could not find that - ask me about Pangasinan travel.',
         cards,
       }]);
     } catch (e) {
       if (ctrl.signal.aborted){
-        if (stillCurrent()) setMsgs(m => [...m.filter(x => !x.loading), { id:nid(), role:'ai', at:Date.now(), text: 'No reply — the request was stopped. Try again.' }]);
+        if (stillCurrent()) setMsgs(m => [...m.filter(x => !x.loading), { id:nid(), role:'ai', kind:'notice', at:Date.now(), text: 'No reply - the request was stopped. Try again.' }]);
         return;
       }
       if (!stillCurrent()) return;
       setAiDown(true);
-      setMsgs(m => [...m.filter(x => !x.loading)]);
-      showToast('LakbAI is busy — try again in a minute', 'error', e.message);
+      setMsgs(m => [...m.filter(x => !x.loading), {
+        id: nid(),
+        role: 'ai',
+        kind: 'error',
+        at: Date.now(),
+        text: 'Could not reach LakbAI right now. Please try again.',
+        retryPrompt: q,
+      }]);
+      showToast('LakbAI is busy - try again in a minute', 'error', e.message);
     } finally {
-      abortRef.current = null;
-      setBusy(false);
+      if (abortRef.current === ctrl){
+        abortRef.current = null;
+        setBusy(false);
+      }
     }
   }
-  function stop(){ abortRef.current?.abort(new Error('stopped by traveler')); }
 
   /** Archive the current thread (already saved) and start a clean one. */
   function newChat(){
     stop();
+    abortRef.current = null;
+    setBusy(false);
+    nearBottomRef.current = true;
     dirtyRef.current = true;
     genRef.current += 1;
     threadRef.current = { id: newThreadId(), created_at: new Date().toISOString() };
@@ -399,12 +503,14 @@ export default function ChatTab({ user, coords, hasFix = true, push, setTab, sho
   // Saving from a chat card appends a real, data-driven confirmation: the count
   // and the place name come from the account's saved list, never a fixed line.
   async function confirmSaved(card){
+    const gen = genRef.current;
     setSavedIds(prev => new Set(prev).add(card.id));
     let count = 1;
     try {
       const r = await listFavorites(user);
       count = (r.data || []).length || 1;
-    } catch { /* keep 1 — the save itself already succeeded */ }
+    } catch { /* keep 1: the save itself already succeeded */ }
+    if (genRef.current !== gen) return;
     setMsgs(m => [...m, {
       id:nid(), role:'ai', kind:'saved', at:Date.now(),
       saved:{ name: card.name, count },
@@ -414,18 +520,20 @@ export default function ChatTab({ user, coords, hasFix = true, push, setTab, sho
   function openThread(t){
     if (!t) return;
     stop();
+    abortRef.current = null;
+    setBusy(false);
+    nearBottomRef.current = true;
     dirtyRef.current = true;
     genRef.current += 1;
     const messages = withWelcome(t.messages);
     seedUid(messages);
-    threadRef.current = { id: t.id, created_at: t.created_at };
+    threadRef.current = { id: t.id, created_at: t.created_at, updated_at: t.updated_at };
     savedSigRef.current = signatureOf(messages, t.id);
     setMsgs(messages);
     setOpenLists(new Set());
     setMenu(false);
   }
 
-  const recogRef = useRef(null);
   function mic(){
     // A second tap stops an active recognizer instead of spawning another.
     if (listening){ try { recogRef.current?.stop(); } catch { /* ignore */ } return; }
@@ -436,17 +544,14 @@ export default function ChatTab({ user, coords, hasFix = true, push, setTab, sho
     r.lang = 'en-PH';
     r.onresult = e => { setListening(false); setInput(String(e.results[0][0].transcript || '').slice(0, MAX_MESSAGE)); inputRef.current?.focus(); };
     r.onerror = () => { setListening(false); showToast('Microphone unavailable', 'error'); };
-    r.onend = () => setListening(false); // recognizer ended with no result — don't stick
+    r.onend = () => setListening(false); // recognizer ended with no result, don't stick
     setListening(true);
     try { r.start(); }
     catch { setListening(false); showToast('Microphone unavailable', 'error'); }
   }
 
-  const lastAi = [...msgs].reverse().find(m => m.role === 'ai' && !m.loading);
-  // Which chip makes sense next: another fare question after a fare answer,
+  const lastAi = [...msgs].reverse().find(m => m.role === 'ai' && !m.loading && m.kind !== 'saved' && m.kind !== 'notice' && m.kind !== 'error');
   // What the next chip is for: the place follow-up, or the general beach prompt.
-  const LogoIcon = ({ size = 12 }) => <Logo size={size}/>;
-  const CHIP_ICON = { plan: LogoIcon, more: MapPin, beach: LogoIcon, festival: Ticket };
   const followUp = suggestionsFor({ lastAi }).map(s => ({
     ...s,
     icon: CHIP_ICON[s.id] || MapPin,
@@ -471,7 +576,13 @@ export default function ChatTab({ user, coords, hasFix = true, push, setTab, sho
             </div>
           </div>
 
-          <button type="button" className="icon-btn" aria-label="Chat options" data-testid="chat-menu" onClick={() => setMenu(m => !m)}>
+          <button
+            type="button"
+            className="icon-btn"
+            aria-label="Chat options"
+            data-testid="chat-menu"
+            onClick={() => setMenu(m => { if (!m) setStarters(false); return !m; })}
+          >
             <EllipsisVertical size={18}/>
           </button>
         </header>
@@ -516,13 +627,20 @@ export default function ChatTab({ user, coords, hasFix = true, push, setTab, sho
           </>
         )}
 
-        <div ref={listRef} data-testid="chat-log" className="chat-log">
+        <div ref={listRef} data-testid="chat-log" className="chat-log" onScroll={onLogScroll}>
           {msgs.map((m, i) => {
-            // The day/time divider sits above the first message that was actually sent.
-            const startsDay = m.at && !msgs.slice(0, i).some(x => x.at);
+            // Show the day divider on the first timestamped message and whenever
+            // the calendar date changes between timestamped messages.
+            let prevDated = null;
+            for (let j = i - 1; j >= 0; j--){
+              if (msgs[j]?.at){ prevDated = msgs[j]; break; }
+            }
+            const startsDay = Boolean(
+              m.at && (!prevDated || new Date(m.at).toDateString() !== new Date(prevDated.at).toDateString())
+            );
             // One featured place, then a short list; the rest stay one tap away.
             // Threads saved before the sheet existed stored their extra results
-            // as "Name — Town" lines — rebuild them into cards instead of
+            // as "Name - Town" lines; rebuild them into cards instead of
             // leaving history on the old plain list.
             const stored = [...(m.cards || []), ...cardsFromMore(m.more, spots)];
             const list = stored.filter((c, n) => stored.findIndex(x => x.id === c.id) === n);
@@ -561,6 +679,26 @@ export default function ChatTab({ user, coords, hasFix = true, push, setTab, sho
                     <button type="button" data-testid="saved-to-trips-go" className="chat-saved-go" onClick={() => setTab?.('saved')}>
                       <Bookmark size={15}/> Go to Trips Tab
                     </button>
+                  </div>
+                ) : m.kind === 'error' ? (
+                  <div className="chat-ai chat-error" data-testid="chat-error">
+                    <div className="chat-ai-head">
+                      <AiAvatar/>
+                      <span className="ai-name">LakbAI</span>
+                    </div>
+                    <div className="ai-text"><MdText text={m.text}/></div>
+                    {m.retryPrompt && (
+                      <button
+                        type="button"
+                        className="quick-action"
+                        data-testid="chat-retry"
+                        disabled={busy}
+                        onClick={() => send(m.retryPrompt)}
+                        style={{ marginTop: 8, alignSelf: 'flex-start' }}
+                      >
+                        Retry
+                      </button>
+                    )}
                   </div>
                 ) : m.role === 'user' ? (
                   <div className="chat-user">
@@ -641,13 +779,13 @@ export default function ChatTab({ user, coords, hasFix = true, push, setTab, sho
         </div>
 
         <div className="composer">
-          <div className="topic-tabs" role="tablist" aria-label="Chat topics">
+          <div className="topic-tabs" role="group" aria-label="Chat topics">
             {topicTabs({ lastAi, coords, hasFix }).map(t => (
               <button
                 key={t.id}
                 type="button"
-                role="tab"
-                aria-selected={t.active}
+                aria-pressed={t.active}
+                disabled={busy}
                 data-testid={'topic-' + t.id}
                 className={'topic-tab' + (t.active ? ' is-on' : '')}
                 onClick={() => send(t.send)}
@@ -658,23 +796,31 @@ export default function ChatTab({ user, coords, hasFix = true, push, setTab, sho
           </div>
 
           {starters && (
-            <div className="starters">
-              {STARTERS.map(s => (
-                <button key={s} type="button" onClick={() => { setStarters(false); send(s); }}>{s}</button>
-              ))}
-            </div>
+            <>
+              <button type="button" className="menu-scrim" aria-label="Close prompt ideas" onClick={() => setStarters(false)}/>
+              <div className="starters" style={{ zIndex: 51 }}>
+                {STARTERS.map(s => (
+                  <button key={s} type="button" disabled={busy} onClick={() => { setStarters(false); send(s); }}>{s}</button>
+                ))}
+              </div>
+            </>
           )}
 
           <div className="quick-row">
             {followUp.map(({ icon:Icon, label, send:text }) => (
-              <button key={label} type="button" className="quick-action" onClick={() => send(text)}>
+              <button key={label} type="button" className="quick-action" disabled={busy} onClick={() => send(text)}>
                 <Icon size={12}/> {label}
               </button>
             ))}
           </div>
 
           <div className="composer-pill">
-            <button type="button" className="c-icon" aria-label="Prompt ideas" onClick={() => setStarters(s => !s)}>
+            <button
+              type="button"
+              className="c-icon"
+              aria-label="Prompt ideas"
+              onClick={() => setStarters(s => { if (!s) setMenu(false); return !s; })}
+            >
               <Plus size={18}/>
             </button>
             <input
@@ -685,7 +831,7 @@ export default function ChatTab({ user, coords, hasFix = true, push, setTab, sho
               onChange={e => setInput(e.target.value)}
               maxLength={MAX_MESSAGE}
               onKeyDown={e => { if (e.key === 'Enter') send(); }}
-              placeholder="Ask a follow up question...."
+              placeholder="Ask a follow up question..."
               className="c-input"
             />
             <button

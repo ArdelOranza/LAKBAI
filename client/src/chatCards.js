@@ -18,6 +18,7 @@ export function matchSpot(name, spots = []){
   if (!n) return null;
   const exact = spots.find(s => normalizeName(s.name) === n);
   if (exact) return exact;
+  if (n.length <= 3) return null;
   return spots.find(s => {
     const sn = normalizeName(s.name);
     return sn.length > 3 && (sn.includes(n) || n.includes(sn));
@@ -25,7 +26,9 @@ export function matchSpot(name, spots = []){
 }
 
 function toNumber(value){
-  const n = Number(String(value ?? '').replace(/[^0-9.]/g, ''));
+  const m = /\d+(?:\.\d+)?/.exec(String(value ?? ''));
+  if (!m) return null;
+  const n = Number(m[0]);
   return Number.isFinite(n) && n > 0 ? n : null;
 }
 
@@ -35,10 +38,10 @@ function hasCoords(lng, lat){
   return Number.isFinite(Number(lng)) && Number.isFinite(Number(lat));
 }
 
-/** Re-exported from staticMap.js — the implementation lives there single-source. */
+/** Re-exported from staticMap.js: the implementation lives there single-source. */
 export { staticMapThumb as mapThumb } from './staticMap.js';
 
-/** Old threads stored the extra results as "Name — Town" lines. Turn them
+/** Old threads stored the extra results as "Name - Town" lines. Turn them
  *  back into the same card shape so history renders exactly like a fresh
  *  answer instead of falling back to a plain bullet list. */
 export function cardsFromMore(lines = [], spots = []){
@@ -66,11 +69,13 @@ export function cardFor(candidate = {}, spots = []){
     name: candidate.name || spot?.name || 'Unknown place',
     hint: candidate.hint || spot?.town || '',
     description: candidate.description || spot?.blurb || '',
-    rating: toNumber(candidate.rating),
+    rating: toNumber(candidate.rating) ?? toNumber(spot?.rating),
     // Review counts come from the dataset row, never estimated.
     reviews: String(candidate.reviews ?? '').trim(),
-    // Scraped visitor reviews, straight from the dataset row — never reworded.
-    visitorReviews: Array.isArray(candidate.visitorReviews) ? candidate.visitorReviews : (spot?.visitorReviews || []),
+    // Scraped visitor reviews, straight from the dataset row, never reworded.
+    visitorReviews: (Array.isArray(candidate.visitorReviews) && candidate.visitorReviews.length)
+      ? candidate.visitorReviews
+      : (spot?.visitorReviews || []),
     // Only what the model actually returned: no invented opening hours or prices.
     fees: String(candidate.fees || '').trim(),
     festival: String(candidate.festival || '').trim(),
@@ -114,7 +119,9 @@ export function cardPlace(card = {}){
     reviews: card.reviews || spot.reviews,
     fees: card.fees || spot.fees,
     festival: card.festival || spot.festival,
-    visitorReviews: card.visitorReviews || spot.visitorReviews || [],
+    visitorReviews: (Array.isArray(card.visitorReviews) && card.visitorReviews.length)
+      ? card.visitorReviews
+      : (Array.isArray(spot.visitorReviews) ? spot.visitorReviews : []),
     photos,
     photo,
     photoSource: card.photoSource || spot.photoSource,

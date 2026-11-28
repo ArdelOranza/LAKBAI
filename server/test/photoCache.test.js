@@ -17,7 +17,7 @@ function tempFile(name){
   try { fs.unlinkSync(file); } catch { /* fresh */ }
   return file;
 }
-const fresh = file => createPhotoCache({ file });
+const fresh = file => createPhotoCache({ file, saveDelayMs: 0 });
 
 const found = { query: { pages: { 1: {
   title: 'File:Patar Beach.jpg',
@@ -56,7 +56,9 @@ test('a miss is cached too, so an unphotographed place costs one request', async
 test('the cache survives a restart', async () => {
   const file = tempFile('disk');
   const { fetch } = counting(found);
-  await findPhoto('Patar Beach', 'Bolinao', { fetch, cache: createPhotoCache({ file }) });
+  const firstCache = createPhotoCache({ file, saveDelayMs: 0 });
+  await findPhoto('Patar Beach', 'Bolinao', { fetch, cache: firstCache });
+  await firstCache.flush();
 
   // A second process never calls the network: the fetch here fails the test.
   const offline = async () => { throw new Error('Commons must not be called'); };
@@ -86,7 +88,7 @@ test('the same name in a different town is a different lookup', async () => {
 test('an expired hit is searched again', async () => {
   let now = 1000;
   const file = tempFile('ttl');
-  const cache = createPhotoCache({ file, hitTtl: 100, missTtl: 100, now: () => now });
+  const cache = createPhotoCache({ file, hitTtl: 100, missTtl: 100, saveDelayMs: 0, now: () => now });
   const { calls, fetch } = counting(found);
   await findPhoto('Patar Beach', 'Bolinao', { fetch, cache });
   now = 1050;
@@ -100,7 +102,7 @@ test('an expired hit is searched again', async () => {
 test('a corrupt cache file is ignored instead of breaking photos', async () => {
   const file = tempFile('corrupt');
   fs.writeFileSync(file, '{not json', 'utf8');
-  const cache = createPhotoCache({ file });
+  const cache = createPhotoCache({ file, saveDelayMs: 0 });
   const { calls, fetch } = counting(found);
   const out = await findPhoto('Patar Beach', 'Bolinao', { fetch, cache });
   assert.equal(out.src, 'http://x/patar.jpg');

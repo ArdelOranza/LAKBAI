@@ -19,6 +19,7 @@ const fs = require('fs');
 const path = require('path');
 
 const TABLE = 'admin_documents';
+const FETCH_TIMEOUT_MS = 5000;
 
 function supabaseConfig(env){
   const url = String(env.SUPABASE_URL || '').replace(/\/+$/, '');
@@ -64,16 +65,36 @@ function createJsonStore(opts = {}){
   const normalize = opts.normalize || (doc => doc);
   const defaults = opts.defaults === undefined ? {} : opts.defaults;
   const fetchImpl = opts.fetchImpl || globalThis.fetch;
-  const config = usesSupabase(env) ? supabaseConfig(env) : null;
-  const backend = config ? 'supabase' : 'file';
 
   let memory = null;
-  let hydrated = backend === 'file';
+  let hydratedKey = null;
   let hydration = null;
   let pending = Promise.resolve();
 
   const clone = v => JSON.parse(JSON.stringify(v));
   const blank = () => normalize(typeof defaults === 'function' ? defaults() : clone(defaults));
+
+  function currentBackend(){
+    return usesSupabase(env) ? 'supabase' : 'file';
+  }
+
+  function requireSupabaseConfig(){
+    const cfg = supabaseConfig(env);
+    if (!cfg) {
+      throw storeError(503, 'Supabase store is enabled (LAKBAI_STORE=supabase), but SUPABASE_URL or SUPABASE_SERVICE_KEY is missing.');
+    }
+    return cfg;
+  }
+
+  function configKey(cfg){
+    return cfg ? `${cfg.url}|${cfg.key}` : '';
+  }
+
+  function isHydrated(){
+    if (currentBackend() === 'file') return true;
+    const cfg = supabaseConfig(env);
+    return Boolean(cfg) && hydratedKey === configKey(cfg);
+  }
 
   function readFileDoc(){
     try { return normalize(JSON.parse(fs.readFileSync(file, 'utf8'))); }
@@ -90,17 +111,20 @@ function createJsonStore(opts = {}){
     fs.renameSync(tmp, file);
   }
 
-  function headers(withBody){
+  function headers(cfg, withBody){
     return {
-      apikey: config.key,
-      Authorization: 'Bearer ' + config.key,
+      apikey: cfg.key,
+      Authorization: 'Bearer ' + cfg.key,
       ...(withBody ? { 'Content-Type': 'application/json', Prefer: 'resolution=merge-duplicates,return=minimal' } : {}),
     };
   }
 
-  async function loadRemote(){
-    const url = `${config.url}/rest/v1/${TABLE}?name=eq.${encodeURIComponent(name)}&select=doc`;
-    const r = await fetchImpl(url, { headers: headers(false) });
+  async function loadRemote(cfg){
+    const url = `${cfg.url}/rest/v1/${TABLE}?name=eq.${encodeURIComponent(name)}&select=doc`;
+    const r = await fetchImpl(url, {
+      headers: headers(cfg, false),
+      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+    });
     if (!r.ok) throw storeError(503, `Admin store unavailable (HTTP ${r.status}). Has migration 0006 been applied?`);
     const rows = await r.json();
     if (rows && rows[0]) return normalize(rows[0].doc);
@@ -110,64 +134,73 @@ function createJsonStore(opts = {}){
     return readFileDoc();
   }
 
-  async function saveRemote(doc){
-    const url = `${config.url}/rest/v1/${TABLE}?on_conflict=name`;
+  async function saveRemote(cfg, doc){
+    const url = `${cfg.url}/rest/v1/${TABLE}?on_conflict=name`;
     const r = await fetchImpl(url, {
       method: 'POST',
-      headers: headers(true),
+      headers: headers(cfg, true),
       body: JSON.stringify({ name, doc }),
+      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
     });
     if (!r.ok) throw storeError(503, `Could not save admin changes (HTTP ${r.status}).`);
   }
 
   /** Load the remote document once. Safe to call from every route. */
   function ready(){
-    if (hydrated) return Promise.resolve();
-    if (hydration) return hydration;
-    hydration = loadRemote()
+    if (currentBackend() === 'file') return Promise.resolve();
+    const cfg = requireSupabaseConfig();
+    const key = configKey(cfg);
+    if (hydratedKey === key) return Promise.resolve();
+    if (hydration && hydration.key === key) return hydration.promise;
+    const promise = loadRemote(cfg)
       .then(doc => {
-        memory = doc;
-        hydrated = true;
+        memory = clone(doc);
+        hydratedKey = key;
       })
       .catch(err => {
-        hydration = null; // let the next call retry (a cold Supabase, a bad boot)
+        if (hydration && hydration.promise === promise) hydration = null;
         throw err;
       });
-    return hydration;
+    hydration = { key, promise };
+    return promise;
   }
 
   function read(){
     // The file backend keeps its old read-per-call behaviour, which is what the
     // tests (and a hand-edited file) rely on.
-    if (backend === 'file') return readFileDoc();
-    return memory || blank();
+    if (currentBackend() === 'file') return clone(readFileDoc());
+    return clone(memory || blank());
   }
 
   async function write(doc){
-    const clean = normalize(doc);
-    if (backend === 'file'){
+    const clean = clone(normalize(doc));
+    if (currentBackend() === 'file'){
       writeFileDoc(clean);
-      return clean;
+      return clone(clean);
     }
+    const cfg = requireSupabaseConfig();
     // Never overwrite a remote document we have not read: if hydration failed,
     // saving the defaults would destroy the admin's data.
     await ready();
-    memory = clean;
-    // Serialise writes so two quick saves cannot land out of order.
-    const next = pending.catch(() => {}).then(() => saveRemote(clean));
+    // Serialise writes so two quick saves cannot land out of order, and only
+    // update in-memory state after the remote save succeeds.
+    const next = pending.catch(() => {}).then(async () => {
+      await saveRemote(cfg, clean);
+      memory = clean;
+    });
     pending = next;
     await next;
-    return clean;
+    return clone(clean);
   }
 
   return {
     name,
     file,
-    backend,
+    get backend(){ return currentBackend(); },
     read,
     write,
     ready,
-    get hydrated(){ return hydrated; },
+    get hydrated(){ return isHydrated(); },
   };
 }
 

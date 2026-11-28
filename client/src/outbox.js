@@ -41,10 +41,18 @@ export function removeById(user, id){
   if (!box.length) return undefined;
   if (!id) return removeFirst(user);
   const i = box.findIndex(r => r && r.id === id);
-  if (i === -1) return removeFirst(user);
+  if (i === -1) return undefined;
   const [gone] = box.splice(i, 1);
   writeRaw(user, box);
   return gone;
+}
+/** Purge any queued favorite-delete entries for a place when re-saving it. */
+export function removeQueuedFavDelete(user, placeId){
+  if (placeId == null) return [];
+  const box = readRaw(user);
+  const next = box.filter(r => !(r && r.kind === 'favdelete' && r.placeId === placeId));
+  if (next.length !== box.length) writeRaw(user, next);
+  return next;
 }
 export function queueReview(user, row){
   const box = readRaw(user);

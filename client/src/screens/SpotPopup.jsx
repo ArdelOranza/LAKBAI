@@ -25,15 +25,22 @@ function vibeFor(spot){
   return hit ? { label: hit[1], Icon: hit[2] } : { label: 'Local Spot', Icon: MapPin };
 }
 
+function validCoord(v){
+  return v !== null && v !== '' && v !== undefined && Number.isFinite(Number(v));
+}
+
 export default function SpotPopup({ spot, coords, pop, push, showToast, user, setTab, openDirections }){
   const { user: authUser } = useAuth();
   const u = user || authUser;
   const [slide, setSlide] = useState(0);
   const [saved, setSaved] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [broken, setBroken] = useState({});
   const [dragY, setDragY] = useState(0);
   const [dragging, setDragging] = useState(false);
   const dragStart = useRef(null);
   const dragYRef = useRef(0);
+  const pointerClosed = useRef(false);
   const trackRef = useRef(null);
   const photos = (spot.photos && spot.photos.length) ? spot.photos : null;
   // U14-A: located spot with no photos gallery still shows a real image — the
@@ -42,18 +49,26 @@ export default function SpotPopup({ spot, coords, pop, push, showToast, user, se
     const img = placeImage(spot, mapboxToken(), { width: 600, height: 340 });
     return img ? [img] : null;
   })();
-  const count = gallery ? gallery.length : 3; // placeholder dots when there is no image
+  const count = gallery ? gallery.length : 1;
   // Distance is only meaningful with a real fix — measuring from the fallback
   // centre fabricates drive times when location permission is off.
-  const hasFix = coords && !(coords.lng === FALLBACK_CENTER.lng && coords.lat === FALLBACK_CENTER.lat);
+  const hasFix = coords && Number.isFinite(coords.lng) && Number.isFinite(coords.lat)
+    && !(coords.lng === FALLBACK_CENTER.lng && coords.lat === FALLBACK_CENTER.lat);
   const km = hasFix ? haversineKm(coords.lng, coords.lat, spot.lng, spot.lat) : null;
   const vibe = vibeFor(spot);
+  const hasDest = validCoord(spot.lng) && validCoord(spot.lat);
 
   useEffect(() => {
     let alive = true;
     listFavorites(u).then(r => { if (alive) setSaved((r.data || []).some(f => f.place_id === spot.id)); });
     return () => { alive = false; };
   }, [spot.id, u?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    const onKey = e => { if (e.key === 'Escape') pop(); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [pop]);
 
   const rating = typeof spot.rating === 'number' ? spot.rating : null;
   const reviewCount = typeof spot.reviews === 'number' ? spot.reviews : 0;
@@ -64,16 +79,31 @@ export default function SpotPopup({ spot, coords, pop, push, showToast, user, se
     if (el) el.scrollTo({ left: i * el.clientWidth, behavior:'smooth' });
   }
   async function saveTrip(){
-    const res = await saveFavorite(u, spot);
-    if (res.error) { showToast('Sign in to save', 'error'); return; }
-    setSaved(true);
-    showToast('Added to Trip');
+    if (saving || saved) return;
+    setSaving(true);
+    try {
+      const res = await saveFavorite(u, spot);
+      if (res?.error) {
+        const msg = typeof res.error === 'string'
+          ? res.error
+          : (res.error.message || (u ? 'Could not save to Trip' : 'Sign in to save'));
+        showToast(msg, 'error');
+        return;
+      }
+      setSaved(true);
+      showToast('Added to Trip');
+    } catch (e) {
+      showToast(e?.message || 'Could not save to Trip', 'error');
+    } finally {
+      setSaving(false);
+    }
   }
   function setDrag(v){
     dragYRef.current = v;
     setDragY(v);
   }
   function grabDown(e){
+    pointerClosed.current = false;
     dragStart.current = e.clientY;
     setDragging(true);
     setDrag(0);
@@ -88,9 +118,22 @@ export default function SpotPopup({ spot, coords, pop, push, showToast, user, se
     const dy = dragYRef.current;
     dragStart.current = null;
     setDragging(false);
-    if (shouldDismiss(dy)) { pop(); return; }
+    if (shouldDismiss(dy) || dy < 5) {
+      pointerClosed.current = true;
+      pop();
+      return;
+    }
     setDrag(0);
-    if (dy < 5) pop(); // a tap on the handle still closes the sheet
+  }
+  function grabCancel(){
+    if (dragStart.current == null) return;
+    dragStart.current = null;
+    setDragging(false);
+    setDrag(0);
+  }
+  function grabClick(){
+    if (pointerClosed.current) { pointerClosed.current = false; return; }
+    pop();
   }
   return (
     <aside
@@ -110,7 +153,8 @@ export default function SpotPopup({ spot, coords, pop, push, showToast, user, se
         onPointerDown={grabDown}
         onPointerMove={grabMove}
         onPointerUp={grabEnd}
-        onPointerCancel={grabEnd}
+        onPointerCancel={grabCancel}
+        onClick={grabClick}
         onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pop(); } }}
         style={{ touchAction:'none', cursor:'grab' }}
       />
@@ -129,10 +173,19 @@ export default function SpotPopup({ spot, coords, pop, push, showToast, user, se
 
         <div style={{ position:'relative', borderRadius:16, overflow:'hidden', background:'#EDF1F7' }}>
           <div ref={trackRef} onScroll={e => { const i = Math.round(e.currentTarget.scrollLeft / Math.max(1, e.currentTarget.clientWidth)); if (i !== slide) setSlide(i); }} style={{ display:'flex', overflowX:'auto', scrollSnapType:'x mandatory', height:150, scrollbarWidth:'none' }}>
-            {(gallery || [0, 1, 2]).map((src, i) => (
+            {(gallery || [0]).map((src, i) => (
               <div key={i} style={{ flex:'0 0 100%', scrollSnapAlign:'center', position:'relative' }}>
-                {gallery
-                  ? <img src={src} alt={spot.name} loading="lazy" style={{ width:'100%', height:'100%', objectFit:'cover' }}/>
+                {gallery && !broken[i]
+                  ? (
+                    <img
+                      src={src}
+                      alt={spot.name}
+                      loading="lazy"
+                      referrerPolicy="no-referrer"
+                      onError={() => setBroken(prev => (prev[i] ? prev : { ...prev, [i]: true }))}
+                      style={{ width:'100%', height:'100%', objectFit:'cover' }}
+                    />
+                  )
                   : <PhotoPlaceholder size={30}/>}
               </div>
             ))}
@@ -140,7 +193,7 @@ export default function SpotPopup({ spot, coords, pop, push, showToast, user, se
 
           {photos && (
             <span data-testid="photo-count" style={{ position:'absolute', left:10, bottom:10, display:'inline-flex', alignItems:'center', gap:5, background:'rgba(10,37,64,.62)', color:'#fff', borderRadius:8, padding:'4px 9px', fontSize:10.5, fontWeight:600 }}>
-              <Camera size={11}/> {photos.length} Photos
+              <Camera size={11}/> {photos.length} {photos.length === 1 ? 'Photo' : 'Photos'}
             </span>
           )}
 
@@ -183,9 +236,23 @@ export default function SpotPopup({ spot, coords, pop, push, showToast, user, se
         <div style={{ margin:'14px 0 2px' }}>
           {saved ? (
             <div style={{ display:'grid', gap:8 }}>
-              <button className="primary-btn" data-testid="spot-save" disabled style={{ background:'var(--primary)', opacity:1 }}>
-                <CircleCheck size={18}/> Added to Trip
-              </button>
+              <div style={{ display:'flex', gap:10, alignItems:'center' }}>
+                <button
+                  type="button"
+                  className="round-action"
+                  data-testid="spot-directions"
+                  aria-label="Directions"
+                  disabled={!hasDest}
+                  onClick={() => openDirections?.(spot)}
+                >
+                  <Navigation size={17}/>
+                </button>
+                <div style={{ flex:1 }}>
+                  <button className="primary-btn" data-testid="spot-save" disabled style={{ background:'var(--primary)', opacity:1 }}>
+                    <CircleCheck size={18}/> Added to Trip
+                  </button>
+                </div>
+              </div>
               <button
                 className="secondary-btn"
                 data-testid="spot-ask"
@@ -197,16 +264,17 @@ export default function SpotPopup({ spot, coords, pop, push, showToast, user, se
           ) : (
             <div style={{ display:'flex', gap:10, alignItems:'center' }}>
               <button
+                type="button"
                 className="round-action"
                 data-testid="spot-directions"
                 aria-label="Directions"
-                disabled={!Number.isFinite(Number(spot.lng)) || !Number.isFinite(Number(spot.lat))}
+                disabled={!hasDest}
                 onClick={() => openDirections?.(spot)}
               >
                 <Navigation size={17}/>
               </button>
               <div style={{ flex:1 }}>
-                <PrimaryBtn testid="spot-save" onClick={saveTrip}><CirclePlus size={18}/> Save to Trip</PrimaryBtn>
+                <PrimaryBtn testid="spot-save" disabled={saving} onClick={saveTrip}><CirclePlus size={18}/> {saving ? 'Saving…' : 'Save to Trip'}</PrimaryBtn>
               </div>
             </div>
           )}

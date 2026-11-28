@@ -17,17 +17,19 @@ function scrollableFrom(node, root){
 /**
  * Pull-to-refresh for a screen: drag down from the top of the content to run
  * `onRefresh`, a short pull snaps back. `enabled={false}` renders the children
- * untouched — the Map screen opts out.
+ * untouched (the Map screen opts out).
  */
 export default function PullToRefresh({ onRefresh, enabled = true, children }){
   const wrapRef = useRef(null);
   const refreshRef = useRef(onRefresh);
   refreshRef.current = onRefresh;
   const scrollRef = useRef(null);
+  const startX = useRef(0);
   const startY = useRef(0);
   const rawY = useRef(0);
   const armed = useRef(false);
   const busyRef = useRef(false);
+  const refreshIdRef = useRef(0);
   const [pull, setPull] = useState(0);
   const [busy, setBusy] = useState(false);
 
@@ -36,6 +38,7 @@ export default function PullToRefresh({ onRefresh, enabled = true, children }){
     if (!el || !enabled) return undefined;
     const onStart = e => {
       if (busyRef.current || e.touches.length !== 1){ armed.current = false; return; }
+      startX.current = e.touches[0].clientX;
       startY.current = e.touches[0].clientY;
       rawY.current = 0;
       const scroller = scrollableFrom(e.target, el);
@@ -44,22 +47,42 @@ export default function PullToRefresh({ onRefresh, enabled = true, children }){
     };
     const onMove = e => {
       if (!armed.current || busyRef.current) return;
+      if (e.touches.length !== 1){
+        armed.current = false;
+        rawY.current = 0;
+        setPull(0);
+        return;
+      }
+      const dx = e.touches[0].clientX - startX.current;
       const dy = e.touches[0].clientY - startY.current;
+      if (Math.abs(dx) > 6 && Math.abs(dx) > Math.abs(dy)){
+        armed.current = false;
+        rawY.current = 0;
+        setPull(0);
+        return;
+      }
       rawY.current = dy;
       const scroller = scrollRef.current;
       if (dy <= 0 || (scroller && scroller.scrollTop > 0)){ armed.current = false; setPull(0); return; }
       setPull(pullResistance(dy));
       if (e.cancelable && e.preventDefault) e.preventDefault();
     };
+    const cancel = () => {
+      armed.current = false;
+      rawY.current = 0;
+      if (!busyRef.current) setPull(0);
+    };
     const finish = () => {
       const dy = rawY.current;
       armed.current = false;
       rawY.current = 0;
       if (shouldRefresh(dy) && !busyRef.current){
+        const id = ++refreshIdRef.current;
         busyRef.current = true;
         setBusy(true);
         setPull(Math.min(MAX_PULL_PX, 56));
         Promise.resolve(refreshRef.current ? refreshRef.current() : undefined).finally(() => {
+          if (refreshIdRef.current !== id) return;
           busyRef.current = false;
           setBusy(false);
           setPull(0);
@@ -71,17 +94,23 @@ export default function PullToRefresh({ onRefresh, enabled = true, children }){
     el.addEventListener('touchstart', onStart, { passive: true });
     el.addEventListener('touchmove', onMove, { passive: false });
     el.addEventListener('touchend', finish);
-    el.addEventListener('touchcancel', finish);
+    el.addEventListener('touchcancel', cancel);
     return () => {
+      refreshIdRef.current += 1;
       el.removeEventListener('touchstart', onStart);
       el.removeEventListener('touchmove', onMove);
       el.removeEventListener('touchend', finish);
-      el.removeEventListener('touchcancel', finish);
+      el.removeEventListener('touchcancel', cancel);
     };
   }, [enabled]);
 
   useEffect(() => {
-    if (!enabled){ setPull(0); setBusy(false); busyRef.current = false; }
+    if (!enabled){
+      refreshIdRef.current += 1;
+      setPull(0);
+      setBusy(false);
+      busyRef.current = false;
+    }
   }, [enabled]);
 
   if (!enabled) return children;

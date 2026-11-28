@@ -11,6 +11,10 @@ import { haversineKm } from './geo.js';
 
 const ARRIVED_M = 35;
 
+function validCoord(v){
+  return v !== null && v !== '' && v !== undefined && Number.isFinite(Number(v));
+}
+
 function metres(a, b){
   const km = haversineKm(a[0], a[1], b[0], b[1]);
   return km == null ? 0 : km * 1000;
@@ -51,15 +55,17 @@ function locate(coordinates, here){
  */
 export function routeProgress({ coordinates, steps = [], here, durationS = 0, distanceM = 0 } = {}){
   if (!Array.isArray(coordinates) || coordinates.length < 2) return null;
-  if (!here || !Number.isFinite(Number(here.lng)) || !Number.isFinite(Number(here.lat))) return null;
+  if (!here || !validCoord(here.lng) || !validCoord(here.lat)) return null;
 
-  const { atM, totalM } = locate(coordinates, here);
+  const herePt = { lng: Number(here.lng), lat: Number(here.lat) };
+  const { offM, atM, totalM } = locate(coordinates, herePt);
   const scale = Number(distanceM) > 0 && totalM > 0 ? Number(distanceM) / totalM : 1;
   const progressM = Math.min(atM * scale, Math.max(Number(distanceM) || totalM, 0));
   const endM = Number(distanceM) || totalM;
   const remainingM = Math.max(0, endM - progressM);
 
-  // Step distances sum to the leg total; walk them to find the maneuver ahead.
+  // Step distances sum to the leg total; walk them to find the current leg and
+  // the upcoming maneuver at its end.
   let cursor = 0;
   let stepIndex = steps.length ? steps.length - 1 : -1;
   let stepEndM = endM;
@@ -68,17 +74,19 @@ export function routeProgress({ coordinates, steps = [], here, durationS = 0, di
     cursor += d;
     if (cursor > progressM){ stepIndex = i; stepEndM = cursor; break; }
   }
-  const next = stepIndex >= 0 ? steps[stepIndex] : null;
+  const currentStep = stepIndex >= 0 ? steps[stepIndex] : null;
+  const nextStepIndex = stepIndex >= 0 ? Math.min(stepIndex + 1, steps.length - 1) : -1;
+  const next = nextStepIndex >= 0 ? steps[nextStepIndex] : null;
 
   // Mapbox gives a duration per maneuver. Counting those down is the accurate
   // ETA (a jammed leg is slower than its distance suggests); the route-level
   // duration is only the fallback for fixtures without per-step times.
   let remainingS = 0;
   const timed = steps.some(s => Number(s.durationS) > 0);
-  if (timed && next){
-    const curDist = Number(next.distanceM) || 0;
+  if (timed && currentStep){
+    const curDist = Number(currentStep.distanceM) || 0;
     const left = Math.max(0, Math.min(1, curDist > 0 ? (stepEndM - progressM) / curDist : 0));
-    remainingS = (Number(next.durationS) || 0) * left;
+    remainingS = (Number(currentStep.durationS) || 0) * left;
     for (let i = stepIndex + 1; i < steps.length; i++) remainingS += Number(steps[i].durationS) || 0;
   } else {
     remainingS = endM > 0 ? Math.max(0, (Number(durationS) || 0) * (remainingM / endM)) : 0;
@@ -89,11 +97,13 @@ export function routeProgress({ coordinates, steps = [], here, durationS = 0, di
     progressM,
     remainingM,
     remainingS,
+    offM,
     stepIndex,
+    nextStepIndex,
     toStepM: Math.max(0, stepEndM - progressM),
     nextInstruction: next ? next.instruction : null,
     nextManeuver: next ? next.maneuver : null,
     nextModifier: next ? next.modifier : null,
-    arrived: remainingM <= ARRIVED_M,
+    arrived: remainingM <= ARRIVED_M && offM <= ARRIVED_M,
   };
 }

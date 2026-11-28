@@ -1,9 +1,9 @@
 // LOCKED SCOPE: Pangasinan province only (user decision). Do not remove
 // the bbox lock, inBox filter, or redirect gate without explicit user approval.
-const PANGASINAN_BBOX = '119.7,15.7,120.7,16.5';
+const PANGASINAN_BBOX = '119.7,15.6,120.95,16.5';
 const DEFAULT_CENTER = [120.23, 16.03];
 function inBox(lng, lat){
-  return lng >= 119.7 && lng <= 120.7 && lat >= 15.7 && lat <= 16.5;
+  return lng >= 119.7 && lng <= 120.95 && lat >= 15.6 && lat <= 16.5;
 }
 async function searchPlaces(q, proximity){
   const token = process.env.VITE_MAPBOX_TOKEN;

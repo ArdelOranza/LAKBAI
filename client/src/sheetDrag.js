@@ -3,6 +3,7 @@ export const DISMISS_PX = 90;
 
 /** Downward drag offset, clamped so the sheet never slides up past its rest. */
 export function dragOffset(startY, currentY){
+  if (!Number.isFinite(startY) || !Number.isFinite(currentY)) return 0;
   return Math.max(0, currentY - startY);
 }
 

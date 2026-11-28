@@ -3,13 +3,13 @@ import React from 'react';
 // Markdown-lite renderer for AI chat text. The assistant replies come back as
 // prose with **bold** place names and "-" bullet lines; rendering them raw made
 // every reply read like a dump. This covers exactly what the model emits:
-// bold spans, bullet grouping, and blank-line paragraphs. Nothing else — no
+// bold spans, bullet grouping, and blank-line paragraphs. Nothing else - no
 // headings, images or links, so a rogue reply can't inject arbitrary HTML.
-const BOLD = /\*\*([^*]+)\*\*/;
+const BOLD = /\*\*((?:[^*]|\*(?!\*))+)\*\*/;
 
-/** "**name** rest" → [{t:'bold',v:'name'} , {t:'plain',v:' rest'}]; unmatched ** stays literal. */
+/** "**name** rest" -> [{t:'bold',v:'name'} , {t:'plain',v:' rest'}]; unmatched ** stays literal. */
 export function mdInline(text){
-  const s = String(text ?? '');
+  const s = String(text ?? '').replace(/\r\n?/g, '\n');
   const segs = [];
   let rest = s;
   while (rest){
@@ -25,11 +25,11 @@ export function mdInline(text){
 const BULLET = /^\s*(?:[-•]|\*)\s+/;
 const HEADING = /^\s{0,3}(#{1,6})\s+(.*\S)\s*$/;
 
-/** Text → blocks: paragraphs split on blank lines, consecutive bullet lines
+/** Text -> blocks: paragraphs split on blank lines, consecutive bullet lines
  *  grouped into one ul, "#" lines promoted to headings. Blocks carry inline
  *  segments already parsed. */
 export function mdBlocks(text){
-  const paras = String(text ?? '').split(/\n{2,}/);
+  const paras = String(text ?? '').replace(/\r\n?/g, '\n').split(/\n{2,}/);
   const blocks = [];
   for (const para of paras){
     const lines = para.split('\n');

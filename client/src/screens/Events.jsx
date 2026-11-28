@@ -11,7 +11,13 @@ const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'Ju
 const DAY = 24 * 60 * 60 * 1000;
 
 function happeningSoon(f, now){
-  return f.starts - now <= 30 * DAY && f.ends >= now;
+  const end = new Date(f.ends.getFullYear(), f.ends.getMonth(), f.ends.getDate(), 23, 59, 59, 999);
+  return f.starts - now <= 30 * DAY && end >= now;
+}
+
+// Skip town seals and the generic provincial banner: they read as logos, not festival photos.
+function festivalPhoto(f){
+  return ((f && f.photos) || []).find(u => !/seal\.png|Banner_Capitol/i.test(u)) || null;
 }
 
 export default function Events({ coords, hasFix = true, push, pop, showToast }){
@@ -23,21 +29,29 @@ export default function Events({ coords, hasFix = true, push, pop, showToast }){
   const month = useMemo(() => monthOrNextFestivals(FESTIVALS, now), [now]);
   const rows = scope === 'This Month' ? month.rows : all;
   const featured = rows[0] || null;
+  const listRows = featured ? rows.slice(1) : rows;
   const soon = featured ? happeningSoon(featured, now) : false;
-  // Skip town seals and the generic provincial banner — they read as logos, not festival photos.
-  const bannerPhoto = ((featured && featured.photos) || []).find(u => !/seal\.png|Banner_Capitol/i.test(u)) || null;
+  const bannerPhoto = festivalPhoto(featured);
+  const hasValidCoords = Boolean(coords && Number.isFinite(Number(coords.lng)) && Number.isFinite(Number(coords.lat)));
 
   async function add(f, e){
     e.stopPropagation();
-    const res = await saveFavorite(user, { id: f.id, name: f.name, lng: f.lng, lat: f.lat, photo: null });
-    showToast(res.error ? 'Sign in to save' : 'Added to Saved', res.error ? 'error' : 'ok');
+    const photo = festivalPhoto(f) || ((f && f.photos && f.photos[0]) || null);
+    const res = await saveFavorite(user, { id: f.id, name: f.name, lng: f.lng, lat: f.lat, photo, categories: ['Festival', 'Cultural'] });
+    if (res.error) showToast(user ? res.error : 'Sign in to save', 'error');
+    else showToast('Added to Saved', 'ok');
   }
 
   function open(f){
     push({ name:'detail', place:{ ...f, categories:['Festival','Cultural'] } });
   }
   // Keyboard parity for the two kinds of tappable card: Enter/Space behave like click.
-  const keyOpen = f => e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(f); } };
+  const keyOpen = f => e => {
+    if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
+      e.preventDefault();
+      open(f);
+    }
+  };
 
   return (
     <div style={{ flex:1, overflowY:'auto' }}>
@@ -92,19 +106,19 @@ export default function Events({ coords, hasFix = true, push, pop, showToast }){
 
         {scope === 'This Month' && month.fallback && featured && (
           <p data-testid="events-month-note" style={{ margin:'8px 0 0', fontSize:11.5, lineHeight:1.5, color:'var(--muted-ink)' }}>
-            No festival in {MONTH_NAMES[now.getMonth()]} — showing the next one.
+            No festival in {MONTH_NAMES[now.getMonth()]}: showing the next one.
           </p>
         )}
       </div>
 
-      <div data-testid="events-list" style={{ display:'grid', gap:10, padding:'12px 20px 24px' }}>
+      <div data-testid="events-list" style={{ display:'grid', gridTemplateColumns:'minmax(0, 1fr)', gap:10, padding:'12px 20px 24px' }}>
         {!rows.length && (
           <p data-testid="events-empty" style={{ fontSize:13.5, color:'var(--muted-ink)', margin:0 }}>
             No festivals to show right now.
           </p>
         )}
-        {rows.map(f => {
-          const km = hasFix ? haversineKm(coords.lng, coords.lat, f.lng, f.lat) : null;
+        {listRows.map(f => {
+          const km = (hasFix && hasValidCoords) ? haversineKm(coords.lng, coords.lat, f.lng, f.lat) : null;
           return (
             <article
               key={f.id + f.starts.toISOString()}
@@ -113,7 +127,7 @@ export default function Events({ coords, hasFix = true, push, pop, showToast }){
               role="button"
               tabIndex={0}
               onKeyDown={keyOpen(f)}
-              style={{ display:'flex', gap:12, alignItems:'center', padding:10, border:'1px solid #EDF1F7', borderRadius:16, background:'#fff', cursor:'pointer', boxShadow:'0 1px 2px rgba(15,23,42,.04)' }}
+              style={{ display:'flex', gap:12, alignItems:'center', minWidth:0, padding:10, border:'1px solid #EDF1F7', borderRadius:16, background:'#fff', cursor:'pointer', boxShadow:'0 1px 2px rgba(15,23,42,.04)' }}
             >
               <div style={{ width:52, height:52, minWidth:52, borderRadius:12, background:'var(--primary)', color:'#fff', display:'grid', placeItems:'center', alignContent:'center', lineHeight:1 }}>
                 <span style={{ fontSize:9.5, fontWeight:700, letterSpacing:.8 }}>{MONTHS[f.starts.getMonth()]}</span>

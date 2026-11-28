@@ -4,6 +4,7 @@
 const { SPOTS } = require('./spots.js');
 
 const CACHE_TTL_MS = 15 * 60 * 1000;
+const CACHE_MAX = 500;
 const cache = new Map();
 
 function haversineKm(aLng, aLat, bLng, bLat){
@@ -16,7 +17,13 @@ function haversineKm(aLng, aLat, bLng, bLat){
 }
 
 function parseProximity(proximity){
-  const [lng, lat] = String(proximity || '').split(',').map(Number);
+  const parts = String(proximity || '').split(',');
+  if (parts.length !== 2) return null;
+  const rawLng = parts[0].trim();
+  const rawLat = parts[1].trim();
+  if (!rawLng || !rawLat) return null;
+  const lng = Number(rawLng);
+  const lat = Number(rawLat);
   return Number.isFinite(lng) && Number.isFinite(lat) ? { lng, lat } : null;
 }
 
@@ -40,7 +47,10 @@ async function townFor(lng, lat){
   const token = process.env.VITE_MAPBOX_TOKEN;
   if (token){
     try {
-      const r = await fetch(`https://api.mapbox.com/geocoding/v5/mapbox.places/${lng},${lat}.json?types=place&limit=1&access_token=${token}`);
+      const r = await fetch(
+        `https://api.mapbox.com/geocoding/v5/mapbox.places/${lng},${lat}.json?types=place&limit=1&access_token=${token}`,
+        { signal: AbortSignal.timeout(5000) }
+      );
       if (r.ok){
         const data = await r.json();
         town = (data.features && data.features[0] && data.features[0].text) || null;
@@ -48,7 +58,12 @@ async function townFor(lng, lat){
     } catch { /* fall through to the curated fallback */ }
   }
   town = town || nearestTown(lng, lat) || 'Pangasinan';
+  if (cache.has(key)) cache.delete(key);
   cache.set(key, { town, at: Date.now() });
+  while (cache.size > CACHE_MAX){
+    const oldestKey = cache.keys().next().value;
+    cache.delete(oldestKey);
+  }
   return town;
 }
 

@@ -11,6 +11,9 @@ vi.mock('../store.js', () => ({
 vi.mock('../AuthContext.jsx', () => ({
   useAuth: () => ({ user: { id: 'u1' } }),
 }));
+vi.mock('../App.jsx', () => ({
+  FALLBACK_CENTER: { lng: 120.23, lat: 16.03 },
+}));
 vi.mock('../staticMap.js', () => ({
   staticMapThumb: () => null,
   placeImage: () => null,

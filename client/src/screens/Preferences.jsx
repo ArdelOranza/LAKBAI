@@ -1,36 +1,64 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, ArrowRight, Check } from 'lucide-react';
 import { TAGS, toggleTag, readLocalPrefs, savePrefs, loadPrefs } from '../prefs.js';
 import { useAuth } from '../AuthContext.jsx';
 import Logo from '../logo.jsx';
 
-export default function Preferences({ onContinue, onBack }){
+export default function Preferences({ onContinue, onBack, showToast }){
   const { user } = useAuth();
   const [picked, setPicked] = useState(() => readLocalPrefs(user));
+  const [hydrated, setHydrated] = useState(() => !user);
   const [busy, setBusy] = useState(false);
-  // Hydrate from the cloud profile on open — a fresh device has no local prefs,
-  // and showing the empty editor here meant the first Save wiped the cloud too.
+  const [err, setErr] = useState(null);
+  const dirtyRef = useRef(false);
+
+  // Hydrate from the cloud profile on open so a fresh device never wipes cloud
+  // preferences, while dirtyRef prevents a slow response from overwriting edits.
   useEffect(() => {
-    if (!user) return;
+    dirtyRef.current = false;
+    setPicked(readLocalPrefs(user));
+    if (!user) { setHydrated(true); return undefined; }
     let alive = true;
-    loadPrefs(user).then(p => { if (alive && Array.isArray(p.preferences)) setPicked(p.preferences); }).catch(() => {});
+    setHydrated(false);
+    loadPrefs(user)
+      .then(p => {
+        if (!alive) return;
+        if (!dirtyRef.current && Array.isArray(p?.preferences)) setPicked(p.preferences);
+        setHydrated(true);
+      })
+      .catch(() => { if (alive) setHydrated(true); });
     return () => { alive = false; };
   }, [user?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
   // Cross-tab sync: another tab changing prefs updates this open editor.
   useEffect(() => {
-    const onStorage = () => setPicked(readLocalPrefs(user));
+    const userKey = user?.id ? `lakbai.prefs:${user.id}` : 'lakbai.prefs';
+    const onStorage = e => {
+      if (e.key !== null && e.key !== userKey && e.key !== 'lakbai.prefs') return;
+      if (!dirtyRef.current) setPicked(readLocalPrefs(user));
+    };
     window.addEventListener('storage', onStorage);
     return () => window.removeEventListener('storage', onStorage);
   }, [user?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
   async function done(){
+    if (busy || !hydrated) return;
     setBusy(true);
+    setErr(null);
+    let res;
     try{
-      await savePrefs(user, picked);
-    }catch{ /* best-effort: never trap the traveler in onboarding */ }
-    finally{
+      res = await savePrefs(user, picked);
+    }catch(e){
+      res = { error: String(e?.message || e || 'Could not save preferences') };
+    }finally{
       setBusy(false);
-      onContinue(picked);
     }
+    if (res?.error){
+      if (showToast) showToast('Could not save preferences', 'error', res.error);
+      else setErr(res.error);
+      if (onBack) return;
+    }
+    onContinue(picked);
   }
   return (
     <main style={{ flex:1, overflowY:'auto' }}>
@@ -48,7 +76,7 @@ export default function Preferences({ onContinue, onBack }){
           {TAGS.map(t => {
             const on = picked.includes(t);
             return (
-              <button key={t} type="button" className={'pref-chip' + (on ? ' on' : '')} aria-pressed={on} onClick={() => setPicked(c => toggleTag(c, t))}>
+              <button key={t} type="button" className={'pref-chip' + (on ? ' on' : '')} aria-pressed={on} onClick={() => { dirtyRef.current = true; setErr(null); setPicked(c => toggleTag(c, t)); }}>
                 {t}{on && <Check size={14}/>}
               </button>
             );
@@ -63,8 +91,10 @@ export default function Preferences({ onContinue, onBack }){
           </span>
         </div>
 
+        {err && <p data-testid="prefs-error" style={{ color:'var(--accent)', fontSize:13, margin:'14px 0 0' }}>{err}</p>}
+
         <div style={{ marginTop:26, paddingBottom:28 }}>
-          <button data-testid="continue-btn" className="primary-btn" disabled={busy} onClick={done}>
+          <button data-testid="continue-btn" className="primary-btn" disabled={busy || !hydrated} onClick={done}>
             {busy ? 'Saving…' : 'Save Preferences'} <ArrowRight size={17}/>
           </button>
         </div>

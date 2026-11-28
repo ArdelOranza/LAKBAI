@@ -7,16 +7,18 @@
 const isWikimedia = url => /wikimedia\.org|upload\.wikimedia/i.test(String(url || ''));
 
 // Scrapers hand us hotel-listings, brochure scans and ad collages as if they
-// were the destination. Those are not place photos: a beach card showed a
-// Scribd page of text and a Lingayen beach card showed a resort's ad. A real
-// lodging keeps its own listing image; a beach never borrows one.
-const SCRAPED = /(?:^|[/_.-])(lodging|hotelimages|document|cover|poster|banner|flyer|brochure|collage|advert|advertisement|tarpaulin|screenshot)(?:[/_.@-]|$)/i;
+// were the destination. Universal junk (brochures, flyers, tarpaulins,
+// screenshots, ads, collages) is rejected for every place; lodging-specific
+// listing paths are allowed only for actual lodging places.
+const UNIVERSAL_JUNK = /(?:^|[/_.-])(flyer|brochure|collage|advert|advertisement|tarpaulin|screenshot)(?:[/_.@-]|$)/i;
+const SCRAPED = /(?:^|[/_.-])(lodging|hotelimages|document|cover|poster|banner)(?:[/_.@-]|$)/i;
 const LODGING = /\b(resort|hotel|inn|lodge|hostel|villa|apartment|condo|suites?)\b/i;
 
 /** A stored URL is only a place photo when it is a photo of that place. */
 function trustedPhotoUrl(url, placeName){
   const u = String(url || '').trim();
   if (!u) return false;
+  if (UNIVERSAL_JUNK.test(u)) return false;
   if (!SCRAPED.test(u)) return true;
   return LODGING.test(String(placeName || ''));
 }

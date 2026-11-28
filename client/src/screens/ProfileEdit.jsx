@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, Camera, User, Mail, Phone, Check } from 'lucide-react';
 import { useAuth } from '../AuthContext.jsx';
 import { loadPrefs } from '../prefs.js';
@@ -16,16 +16,44 @@ export default function ProfileEdit({ pop, showToast, user }){
   const email = u?.email || '';
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
+  const [hydrated, setHydrated] = useState(false);
   const [busy, setBusy] = useState(false);
+  const dirtyRef = useRef({ name: false, phone: false });
+  const mountedRef = useRef(true);
+
   useEffect(() => {
-    loadPrefs(u).then(p => { setName(p.display_name || ''); setPhone(p.phone || ''); });
+    mountedRef.current = true;
+    return () => { mountedRef.current = false; };
+  }, []);
+
+  useEffect(() => {
+    let alive = true;
+    dirtyRef.current = { name: false, phone: false };
+    setHydrated(false);
+    loadPrefs(u)
+      .then(p => {
+        if (!alive) return;
+        if (!dirtyRef.current.name) setName(p?.display_name || '');
+        if (!dirtyRef.current.phone) setPhone(p?.phone || '');
+        setHydrated(true);
+      })
+      .catch(() => { if (alive) setHydrated(true); });
+    return () => { alive = false; };
   }, [u?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function save(){
+    if (busy || !hydrated) return;
     setBusy(true);
-    const res = await saveProfile(u, { display_name: name.trim() || null, phone: phone.trim() || null });
-    setBusy(false);
-    if (res.error) { showToast('Could not save profile', 'error', res.error); return; }
+    let res;
+    try {
+      res = await saveProfile(u, { display_name: name.trim() || null, phone: phone.trim() || null });
+    } catch (e) {
+      res = { error: String(e?.message || e) };
+    } finally {
+      if (mountedRef.current) setBusy(false);
+    }
+    if (!mountedRef.current) return;
+    if (res?.error) { showToast('Could not save profile', 'error', res.error); return; }
     showToast('Profile updated');
     pop();
   }
@@ -51,7 +79,7 @@ export default function ProfileEdit({ pop, showToast, user }){
       <div className="pane" style={{ paddingTop:6 }}>
         <div className="label">Full name</div>
         <label className="field">
-          <input data-testid="profile-name" value={name} onChange={e => setName(e.target.value)} placeholder="Your full name"/>
+          <input data-testid="profile-name" value={name} onChange={e => { dirtyRef.current.name = true; setName(e.target.value); }} placeholder="Your full name"/>
           <span className="fi"><User size={17}/></span>
         </label>
 
@@ -63,12 +91,12 @@ export default function ProfileEdit({ pop, showToast, user }){
 
         <div className="label">Contact number</div>
         <label className="field">
-          <input data-testid="profile-phone" value={phone} onChange={e => setPhone(e.target.value)} placeholder="+63 9XX XXX XXXX" inputMode="tel"/>
+          <input data-testid="profile-phone" value={phone} onChange={e => { dirtyRef.current.phone = true; setPhone(e.target.value); }} placeholder="+63 9XX XXX XXXX" inputMode="tel"/>
           <span className="fi"><Phone size={17}/></span>
         </label>
 
         <div style={{ marginTop:26, paddingBottom:20 }}>
-          <button data-testid="profile-save" className="primary-btn" disabled={busy} onClick={save}>
+          <button data-testid="profile-save" className="primary-btn" disabled={busy || !hydrated} onClick={save}>
             {busy ? 'Saving…' : 'Save Changes'} <Check size={17}/>
           </button>
         </div>

@@ -26,8 +26,19 @@ vi.mock('@/components/ui/map', () => {
   const React2 = require('react');
   let uid = 0;
   return {
-    Map: React2.forwardRef(function MockMap({ children, onUserPan }, ref){
-      React2.useImperativeHandle(ref, () => mapApi);
+    Map: React2.forwardRef(function MockMap({ children, onUserPan, onViewportChange }, ref){
+      React2.useImperativeHandle(ref, () => ({
+        ...mapApi,
+        easeTo: (opts) => {
+          mapApi.easeTo(opts);
+          if (opts && (opts.zoom != null || opts.center != null)) {
+            onViewportChange?.({
+              center: opts.center ?? [119.869, 16.302],
+              zoom: opts.zoom ?? 11.5,
+            });
+          }
+        },
+      }));
       return (
         <div data-testid="mock-map">
           <button type="button" data-testid="mock-pan" onClick={() => onUserPan?.()}/>

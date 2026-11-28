@@ -68,5 +68,6 @@ describe('Events keyboard access', () => {
       save.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
     });
     expect(h.props.push).not.toHaveBeenCalled();
+    await h.unmount();
   });
 });
