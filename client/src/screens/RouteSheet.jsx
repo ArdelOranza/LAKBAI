@@ -49,7 +49,7 @@ function arriveClock(seconds){
  * a floating card names the next maneuver, the sheet counts down time and
  * distance, and the trip ends on "You have arrived".
  */
-export default function RouteSheet({ place, coords, hasFix = true, onClose }){
+export default function RouteSheet({ place, coords, hasFix = true, requestFix, onClose }){
   const [route, setRoute] = useState(null);
   const [error, setError] = useState(null);
   const [attempt, setAttempt] = useState(0);
@@ -212,10 +212,20 @@ export default function RouteSheet({ place, coords, hasFix = true, onClose }){
         </header>
 
         {!hasFix && (
-          <p className="nav-copy" data-testid="route-needs-fix">
-            Turn on location to get directions from where you are — we won't guess a starting
-            point from the middle of Pangasinan.
-          </p>
+          <div data-testid="route-needs-fix">
+            <p className="nav-copy">
+              Turn on location to get directions from where you are — we won't guess a starting
+              point from the middle of Pangasinan.
+            </p>
+            <button
+              type="button"
+              className="nav-link"
+              data-testid="route-request-fix"
+              onClick={() => requestFix?.()}
+            >
+              Use my location
+            </button>
+          </div>
         )}
 
         {hasFix && !dest && (

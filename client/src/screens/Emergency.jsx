@@ -28,7 +28,7 @@ function PlaceRow({ place, icon:Icon, openDirections }){
   );
 }
 
-export default function Emergency({ coords, pop, showToast, openDirections }){
+export default function Emergency({ coords, pop, showToast, openDirections, requestFix }){
   const [data, setData] = useState(null);
   const [failed, setFailed] = useState(false);
   // Value compare like MapTab: reference equality breaks when the caller
@@ -94,7 +94,19 @@ export default function Emergency({ coords, pop, showToast, openDirections }){
         <button type="button" className="emg-share" onClick={shareLocation}>
           <LocateFixed size={15}/> Share my location
         </button>
-        {!hasFix && <p className="emg-note">Location is off — nearby help is sorted from the province centre.</p>}
+        {!hasFix && (
+          <>
+            <p className="emg-note">Location is off — nearby help is sorted from the province centre.</p>
+            <button
+              type="button"
+              className="emg-share"
+              data-testid="emg-request-fix"
+              onClick={() => requestFix?.()}
+            >
+              <LocateFixed size={15}/> Use my location
+            </button>
+          </>
+        )}
 
         <section>
           <h2 className="emg-h">Hotlines</h2>
@@ -113,7 +125,7 @@ export default function Emergency({ coords, pop, showToast, openDirections }){
 
         <section>
           <h2 className="emg-h">Hospitals near you</h2>
-          {!data && !failed && <p className="shimmer" style={{ fontSize:13, margin:0 }}>Finding the closest hospitals...</p>}
+          {at && !data && !failed && <p className="shimmer" style={{ fontSize:13, margin:0 }}>Finding the closest hospitals...</p>}
           {data && !hospitals.length && <p className="emg-note">No hospitals listed nearby.</p>}
           <div className="emg-places">
             {hospitals.map(h => <PlaceRow key={h.id || h.name} place={h} icon={Cross} openDirections={openDirections}/>)}
@@ -122,7 +134,7 @@ export default function Emergency({ coords, pop, showToast, openDirections }){
 
         <section>
           <h2 className="emg-h">Police near you</h2>
-          {!data && !failed && <p className="shimmer" style={{ fontSize:13, margin:0 }}>Finding the closest stations...</p>}
+          {at && !data && !failed && <p className="shimmer" style={{ fontSize:13, margin:0 }}>Finding the closest stations...</p>}
           {data && !police.length && <p className="emg-note">No police stations listed nearby.</p>}
           <div className="emg-places">
             {police.map(p => <PlaceRow key={p.id || p.name} place={p} icon={Shield} openDirections={openDirections}/>)}

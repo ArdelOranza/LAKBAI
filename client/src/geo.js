@@ -47,7 +47,10 @@ export function proximityOf(coords, hasFix){
 export function nextFix(prev, fix, now = Date.now()){
   if (!fix || !Number.isFinite(fix.lng) || !Number.isFinite(fix.lat)) return prev || null;
   const accuracy = Number.isFinite(fix.accuracy) ? fix.accuracy : 999;
-  if (accuracy > 300) return prev || null;
+  // A first reading is better than no location at all: desktop Wi-Fi and indoor
+  // cell fixes are routinely 400-5000 m. Once a precise fix exists, a vague
+  // reading still may not drag the dot away from it.
+  if (accuracy > 300 && prev && prev.accuracy <= 300) return prev;
   if (!prev) return { lng: fix.lng, lat: fix.lat, accuracy, at: now };
 
   const km = haversineKm(prev.lng, prev.lat, fix.lng, fix.lat) ?? 0;

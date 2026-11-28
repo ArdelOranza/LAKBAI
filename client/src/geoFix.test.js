@@ -14,9 +14,15 @@ describe('nextFix', () => {
     expect(fix.accuracy).toBe(12);
   });
 
-  it('rejects a fix too vague to place the traveler', () => {
+  it('accepts a coarse first fix so the app can place the traveler at all', () => {
+    // Desktop Wi-Fi and indoor cell fixes are routinely 400-5000 m. Dropping
+    // them left `hasFix` false forever, so the app never showed a location.
+    const fix = nextFix(null, { lng: 120.35, lat: 16.05, accuracy: 420 });
+    expect(fix).toMatchObject({ lng: 120.35, lat: 16.05, accuracy: 420 });
+  });
+
+  it('does not let a vague reading move an already precise fix', () => {
     expect(nextFix(DAGUPAN, { lng: 120.35, lat: 16.05, accuracy: 420 }, 5000)).toBe(DAGUPAN);
-    expect(nextFix(null, { lng: 120.35, lat: 16.05, accuracy: 420 })).toBeNull();
   });
 
   it('follows a precise fix without snapping to every jitter', () => {

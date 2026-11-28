@@ -117,6 +117,18 @@ describe('RouteSheet', () => {
     expect(fetchRoute).not.toHaveBeenCalled();
     expect(container.querySelector('[data-testid="route-needs-fix"]').textContent).toMatch(/location/i);
   });
+
+  it('can trigger a fresh location request instead of only telling the traveler to turn it on', async () => {
+    const requestFix = vi.fn(() => true);
+    const { container } = await mount({ place: PLACE, coords: FROM, hasFix: false, onClose: () => {}, requestFix });
+
+    const btn = container.querySelector('[data-testid="route-request-fix"]');
+    expect(btn).not.toBeNull();
+    await React.act(async () => {
+      btn.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+    });
+    expect(requestFix).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe('RouteSheet live guidance', () => {

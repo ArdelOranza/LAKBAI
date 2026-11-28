@@ -9,8 +9,11 @@ import { createRoot } from 'react-dom/client';
 const markers = vi.hoisted(() => []);
 const sess = vi.hoisted(() => ({ map: {} }));
 const catalogue = vi.hoisted(() => ({ fetchCatalogue: vi.fn() }));
+const mapApi = vi.hoisted(() => ({ easeTo: vi.fn(), isMoving: () => false }));
+const carousel = vi.hoisted(() => ({ attachCarouselDrag: vi.fn(() => () => {}) }));
 
 vi.mock('../catalogue.js', () => ({ fetchCatalogue: catalogue.fetchCatalogue }));
+vi.mock('../carousel.js', () => ({ attachCarouselDrag: carousel.attachCarouselDrag }));
 vi.mock('../AuthContext.jsx', () => ({ useAuth: () => ({ user: { id: 'u1' } }) }));
 vi.mock('../App.jsx', () => ({ FALLBACK_CENTER: { lng: 120.23, lat: 16.03 } }));
 vi.mock('../sessionCache.js', () => ({
@@ -20,9 +23,18 @@ vi.mock('../sessionCache.js', () => ({
 
 // Lightweight stand-ins for the mapcn components: collect marker props.
 vi.mock('@/components/ui/map', () => {
+  const React2 = require('react');
   let uid = 0;
   return {
-    Map: ({ children }) => <div data-testid="mock-map">{children}</div>,
+    Map: React2.forwardRef(function MockMap({ children, onUserPan }, ref){
+      React2.useImperativeHandle(ref, () => mapApi);
+      return (
+        <div data-testid="mock-map">
+          <button type="button" data-testid="mock-pan" onClick={() => onUserPan?.()}/>
+          {children}
+        </div>
+      );
+    }),
     MapMarker: ({ longitude, latitude, onClick, anchor, offset, children }) => {
       markers.push({ id: 'mk' + (++uid), key: children?.props?.['data-mk'] || null, longitude, latitude, anchor, offset });
       return (
@@ -54,14 +66,19 @@ const DISCOVERED = [
   { id: 'box:d0020', name: 'Faraway Point', lng: 120.6, lat: 15.75, categories: [], photo: null, source: 'mapbox' },
 ];
 
-async function mount(coords = { lng: 119.869, lat: 16.302 }){
+async function mount(coords = { lng: 119.869, lat: 16.302 }, extra = {}){
   const container = document.createElement('div');
   document.body.appendChild(container);
   const root = createRoot(container);
-  const props = { coords, push: vi.fn(), showToast: vi.fn(), user: { id: 'u1' }, setTab: () => {} };
+  const props = { coords, push: vi.fn(), showToast: vi.fn(), user: { id: 'u1' }, setTab: () => {}, ...extra };
   await React.act(async () => { root.render(<MapTab {...props}/>); });
   await React.act(async () => { await new Promise(r => setTimeout(r, 10)); });
-  return { container, props,
+  return { container, props, root,
+    async render(next = {}){
+      const merged = { ...props, ...next };
+      await React.act(async () => { root.render(<MapTab {...merged}/>); });
+      await React.act(async () => { await new Promise(r => setTimeout(r, 0)); });
+    },
     async unmount(){ await React.act(async () => root.unmount()); container.remove(); },
   };
 }
@@ -83,6 +100,8 @@ beforeEach(() => {
   sess.map = { 'lakbai.discovered': [...DISCOVERED] };
   catalogue.fetchCatalogue.mockReset();
   catalogue.fetchCatalogue.mockImplementation(async () => CATALOGUE);
+  carousel.attachCarouselDrag.mockClear();
+  mapApi.easeTo.mockClear();
 });
 
 describe('MapTab reads the shared catalogue', () => {
@@ -296,6 +315,68 @@ describe('MapTab reads the shared catalogue', () => {
     const h = await mount();
     expect(h.container.querySelectorAll('button.spot-pin.discover').length).toBe(0);
     expect(h.container.querySelectorAll('button.spot-pin[data-pin="spot"]').length).toBeGreaterThan(0);
+    await h.unmount();
+  });
+});
+
+describe('MapTab filters, location and live view', () => {
+  const click = async (h, el) => {
+    await React.act(async () => { el.dispatchEvent(new window.MouseEvent('click', { bubbles: true })); });
+  };
+
+  it('splits category pills and distance pills into two readable rows', async () => {
+    const h = await mount();
+    const rows = Array.from(h.container.querySelectorAll('.map-chips'));
+    expect(rows).toHaveLength(2);
+    const labels = row => Array.from(row.querySelectorAll('button, .chip')).map(b => b.textContent.trim());
+    expect(labels(rows[0])[0]).toBe('All');
+    expect(labels(rows[0])).toEqual(expect.arrayContaining(['Hotels', 'Restaurants', 'Beaches', 'Churches', 'Others']));
+    expect(labels(rows[1])).toEqual(['All Pangasinan', '1 km', 'Within 5 km', '10 km']);
+    await h.unmount();
+  });
+
+  it('offers an unlimited distance that lifts the radius filter', async () => {
+    const h = await mount();
+    expect(labelsOf(h, 'discover')).toEqual(['Balingasay Headland']);
+    await clickChip(h, 'All Pangasinan');
+    expect(labelsOf(h, 'discover')).toContain('Faraway Point');
+    await h.unmount();
+  });
+
+  it('makes each pill row mouse-draggable', async () => {
+    const h = await mount();
+    expect(carousel.attachCarouselDrag).toHaveBeenCalledTimes(2);
+    await h.unmount();
+  });
+
+  it('Locate Me asks for a fresh GPS fix when there is none yet', async () => {
+    const requestFix = vi.fn(() => true);
+    const h = await mount({ lng: 120.23, lat: 16.03 }, { requestFix });
+    await click(h, h.container.querySelector('[data-testid="locate-me"]'));
+    expect(requestFix).toHaveBeenCalledTimes(1);
+    await h.unmount();
+  });
+
+  it('keeps an open place selected while GPS jitters', async () => {
+    const h = await mount();
+    const pin = h.container.querySelector('button.spot-pin[aria-label="Dataset Beach"]');
+    await click(h, pin);
+    expect(h.container.querySelector('button.spot-pin.active')).not.toBeNull();
+
+    await h.render({ coords: { lng: 119.8691, lat: 16.3021 } });
+    expect(h.container.querySelector('button.spot-pin.active')).not.toBeNull();
+    await h.unmount();
+  });
+
+  it('stops following the GPS once the traveler pans the map', async () => {
+    const h = await mount();
+    await click(h, h.container.querySelector('[data-testid="locate-me"]'));
+    expect(mapApi.easeTo).toHaveBeenCalled();
+
+    mapApi.easeTo.mockClear();
+    await click(h, h.container.querySelector('[data-testid="mock-pan"]'));
+    await h.render({ coords: { lng: 119.8705, lat: 16.3035 } });
+    expect(mapApi.easeTo).not.toHaveBeenCalled();
     await h.unmount();
   });
 });

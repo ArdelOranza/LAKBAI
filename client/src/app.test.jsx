@@ -14,7 +14,7 @@ vi.mock('./logo.jsx', () => ({
   default: function ExplodingLogo(){ throw new Error('boom'); },
 }));
 
-import App from './App.jsx';
+import App, { ScreenErrorBoundary } from './App.jsx';
 
 async function mountApp(){
   const container = document.createElement('div');
@@ -47,5 +47,33 @@ describe('App screen error boundary scope', () => {
     expect(h.caught).toBeNull();
     expect(h.html()).toContain('This screen couldn’t load');
     await h.unmount();
+  });
+});
+
+describe('ScreenErrorBoundary reset', () => {
+  function Boom({ explode }){
+    if (explode) throw new Error('boom');
+    return <p>recovered</p>;
+  }
+
+  it('leaves the fallback when the traveler changes tab or stack', async () => {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+
+    await React.act(async () => {
+      root.render(<ScreenErrorBoundary resetKey="map:0:"><Boom explode/></ScreenErrorBoundary>);
+    });
+    expect(container.textContent).toContain('This screen couldn’t load');
+
+    // Switching to Home changes the key: the same boundary must retry instead
+    // of staying locked on the error screen until "Back to home" is clicked.
+    await React.act(async () => {
+      root.render(<ScreenErrorBoundary resetKey="home:0:"><Boom explode={false}/></ScreenErrorBoundary>);
+    });
+    expect(container.textContent).toBe('recovered');
+
+    await React.act(async () => root.unmount());
+    container.remove();
   });
 });

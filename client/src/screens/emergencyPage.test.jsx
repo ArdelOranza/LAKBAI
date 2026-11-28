@@ -38,6 +38,31 @@ describe('Emergency hospital directions', () => {
     vi.unstubAllGlobals();
   });
 
+  it('does not leave the nearby lists stuck loading when location is off', async () => {
+    const requestFix = vi.fn(() => true);
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+
+    await React.act(async () => {
+      root.render(<Emergency coords={{ lng: 120.23, lat: 16.03 }} pop={() => {}} showToast={() => {}} requestFix={requestFix} />);
+    });
+    await React.act(async () => { await Promise.resolve(); });
+
+    expect(container.textContent).not.toContain('Finding the closest hospitals');
+    expect(container.textContent).not.toContain('Finding the closest stations');
+
+    const btn = container.querySelector('[data-testid="emg-request-fix"]');
+    expect(btn).not.toBeNull();
+    await React.act(async () => {
+      btn.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+    });
+    expect(requestFix).toHaveBeenCalledTimes(1);
+
+    await React.act(async () => root.unmount());
+    container.remove();
+  });
+
   it('guides to a nearby hospital in the app instead of linking out to Google Maps', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => ({
       ok: true,

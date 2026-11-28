@@ -40,3 +40,12 @@ describe('map pin names', () => {
     expect(rule('pin-name')).toMatch(/opacity:1/);
   });
 });
+
+describe('map overlay stacking', () => {
+  it('keeps the filter rows above selected pins so every pill stays tappable', () => {
+    expect(rule('map-filters')).toMatch(/z-index:20/);
+    // The rows live inside the z-20 wrapper; they must not be absolutely
+    // positioned one over the other any more.
+    expect(rule('map-chips')).not.toMatch(/position:absolute/);
+  });
+});

@@ -21,9 +21,21 @@ let maplibrePromise = null;
 
 function loadMapLibre() {
   maplibrePromise ??= import("maplibre-gl")
-    .then((lib) => {
-      if (!lib.getWorkerUrl()) {
-        lib.setWorkerUrl("/maplibre-gl-worker.mjs");
+    .then((mod) => {
+      // Bundlers may hand back a default-wrapped namespace; the real API is on
+      // `default` in that case. Calling `getWorkerUrl` on the wrapper would
+      // throw before the map ever mounts.
+      const lib = mod?.default ?? mod;
+      try {
+        if (
+          typeof lib?.getWorkerUrl === "function" &&
+          typeof lib?.setWorkerUrl === "function" &&
+          !lib.getWorkerUrl()
+        ) {
+          lib.setWorkerUrl("/maplibre-gl-worker.mjs");
+        }
+      } catch {
+        // Worker configuration is optional; the map can still start.
       }
       return lib;
     })
@@ -193,6 +205,7 @@ const Map = forwardRef(function Map(
     projection,
     viewport,
     onViewportChange,
+    onUserPan,
     loading = false,
     ...props
   },
@@ -204,6 +217,8 @@ const Map = forwardRef(function Map(
   const [isLoaded, setIsLoaded] = useState(false);
   const [isStyleLoaded, setIsStyleLoaded] = useState(false);
   const [pendingStyle, setPendingStyle] = useState(null);
+  const [initError, setInitError] = useState(null);
+  const [initAttempt, setInitAttempt] = useState(0);
   const currentStyleRef = useRef(null);
   const styleSwapInFlightRef = useRef(false);
   const internalUpdateRef = useRef(false);
@@ -213,6 +228,8 @@ const Map = forwardRef(function Map(
 
   const onViewportChangeRef = useRef(onViewportChange);
   onViewportChangeRef.current = onViewportChange;
+  const onUserPanRef = useRef(onUserPan);
+  onUserPanRef.current = onUserPan;
 
   const stableStyles = useStableValue(styles);
 
@@ -237,7 +254,9 @@ const Map = forwardRef(function Map(
   // Expose the map instance to the parent component
   useImperativeHandle(ref, () => mapInstance, [mapInstance]);
 
-  // Initialize the map once maplibre-gl has loaded
+  // Initialize the map once maplibre-gl has loaded. A missing WebGL2 context
+  // degrades to an in-container fallback with a retry, never a render throw
+  // that takes the whole screen (and the bottom nav) down.
   useEffect(() => {
     let cancelled = false;
     let map;
@@ -264,8 +283,10 @@ const Map = forwardRef(function Map(
           ...props,
           ...viewport,
         });
-        if (!instance.painter) throw new lib.GPUInitializationError({}, null);
         map = instance;
+        if (!instance.painter) {
+          throw new Error("MapLibre could not start: WebGL2 is unavailable");
+        }
 
         // Track load state
         instance.on("load", () => setIsLoaded(true));
@@ -283,12 +304,10 @@ const Map = forwardRef(function Map(
         setMapLib(lib);
         setMapInstance(instance);
       })
-      // Rethrow during render so an error boundary catches it
       .catch((error) => {
         if (cancelled) return;
-        setMapInstance(() => {
-          throw error;
-        });
+        console.error("Map failed to start:", error);
+        setInitError(error);
       });
 
     return () => {
@@ -299,7 +318,15 @@ const Map = forwardRef(function Map(
       setIsStyleLoaded(false);
       setMapInstance(null);
     };
-  }, []);
+  }, [initAttempt]);
+
+  // A drag means the traveler is steering: stop recentring on every GPS tick.
+  useEffect(() => {
+    if (!mapInstance) return;
+    const handler = () => onUserPanRef.current?.();
+    mapInstance.on("dragstart", handler);
+    return () => mapInstance.off("dragstart", handler);
+  }, [mapInstance]);
 
   // Sync controlled viewport to map
   useEffect(() => {
@@ -393,7 +420,35 @@ const Map = forwardRef(function Map(
         ref={containerRef}
         className={cn("relative h-full w-full", className)}
       >
-        {(!isLoaded || loading) && <DefaultLoader />}
+        {!initError && (!isLoaded || loading) && <DefaultLoader />}
+        {initError && (
+          <div
+            data-testid="map-error"
+            role="alert"
+            className="bg-background/95 absolute inset-0 z-20 grid place-items-center p-5 text-center backdrop-blur-xs"
+          >
+            <div className="max-w-64">
+              <p className="text-foreground m-0 text-sm font-semibold">
+                Map unavailable
+              </p>
+              <p className="text-muted-foreground m-0 mt-1 text-xs leading-relaxed">
+                This device could not start the map. Check that WebGL2 is
+                enabled, then try again.
+              </p>
+              <button
+                type="button"
+                data-testid="map-retry"
+                className="border-border bg-background text-foreground mt-3 rounded-full border px-4 py-2 text-xs font-semibold"
+                onClick={() => {
+                  setInitError(null);
+                  setInitAttempt((n) => n + 1);
+                }}
+              >
+                Try again
+              </button>
+            </div>
+          </div>
+        )}
         {/* SSR-safe: children render only when map is loaded on client */}
         {mapInstance && children}
       </div>

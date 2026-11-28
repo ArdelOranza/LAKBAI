@@ -1,4 +1,4 @@
-import { Component, Fragment, useEffect, useState } from 'react';
+import { Component, Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import { Eye, EyeOff } from 'lucide-react';
 import { AuthProvider, useAuth } from './AuthContext.jsx';
 import { Toast, TabBar, PrimaryBtn, TextField, useAutoToast } from './ui.jsx';
@@ -32,10 +32,22 @@ import RouteSheet from './screens/RouteSheet.jsx';
 
 export const FALLBACK_CENTER = { lng: 120.23, lat: 16.03 };
 
-class ScreenErrorBoundary extends Component {
+// A live touring fix wants precision; a fallback is better than nothing when
+// the browser refuses high accuracy (desktop Wi-Fi, indoor cell towers).
+const GEO_HIGH = { enableHighAccuracy: true, timeout: 12000, maximumAge: 0 };
+const GEO_LOW = { enableHighAccuracy: false, timeout: 20000, maximumAge: 60000 };
+
+export class ScreenErrorBoundary extends Component {
   constructor(props){ super(props); this.state = { error: null }; }
   static getDerivedStateFromError(error){ return { error }; }
   componentDidCatch(error){ console.error('Screen failed to render:', error); }
+  componentDidUpdate(prevProps){
+    // A tab or stack change must retry the screen. Without this, one crash
+    // locked the whole shell on the fallback until "Back to home" was tapped.
+    if (this.state.error && prevProps.resetKey !== this.props.resetKey){
+      this.setState({ error: null });
+    }
+  }
   render(){
     if (this.state.error){
       return (
@@ -65,6 +77,9 @@ function Shell(){
   const [prefsStage, setPrefsStage] = useState(false); // onboarding overlay after first signup
   const [toast, setToast] = useAutoToast(4000); // every toast self-dismisses
   const [coords, setCoords] = useState(FALLBACK_CENTER);
+  // Last accepted fix, kept outside state so watch/one-shot callbacks share the
+  // same smoothing history.
+  const bestFixRef = useRef(null);
   // In-app driving guidance replaces the old google.com/maps tab hand-off, so
   // one sheet lives above every screen and any of them can open it.
   const [routePlace, setRoutePlace] = useState(null);
@@ -77,6 +92,29 @@ function Shell(){
   // Pull-to-refresh: wake the API + pull admin photos, then re-mount the screen
   // so it re-fetches. Never rejects (warmUp swallows its own errors).
   const refreshApp = async () => { await warmUp().catch(() => {}); setRefreshKey(k => k + 1); };
+
+  const acceptFix = useCallback(pos => {
+    const { longitude, latitude, accuracy } = pos?.coords || {};
+    const next = nextFix(bestFixRef.current, { lng: longitude, lat: latitude, accuracy }, Date.now());
+    // The filter returns the previous fix unchanged when this reading is vague
+    // or an impossible jump, so the dot never lies about the position.
+    if (!next || next === bestFixRef.current) return;
+    bestFixRef.current = next;
+    setCoords({ lng: next.lng, lat: next.lat, accuracy: next.accuracy });
+  }, []);
+
+  // Screens call this when the traveler taps Locate / Use my location. It also
+  // retries with a low-accuracy request after a timeout or unavailable error,
+  // which is how desktop Wi-Fi and indoor cell fixes arrive at all.
+  const requestFix = useCallback(() => {
+    const geo = navigator.geolocation;
+    if (typeof geo?.getCurrentPosition !== 'function') return false;
+    geo.getCurrentPosition(acceptFix, err => {
+      if (err?.code === 1) return; // permission denied: retrying cannot help
+      geo.getCurrentPosition(acceptFix, () => {}, GEO_LOW);
+    }, GEO_HIGH);
+    return true;
+  }, [acceptFix]);
 
   // Signing in from a deep link can fail after the traveler already left the
   // app (the Custom Tab closed on an error, or the URL is not allowlisted).
@@ -104,31 +142,49 @@ function Shell(){
   useEffect(() => {  // LIVE touring GPS (high-accuracy, smoothed, accuracy-gated)
     // 'geolocation' in navigator can be true while geolocation itself is null
     // (test DOMs, hardened browsers) — require the callable API.
-    if (typeof navigator.geolocation?.watchPosition !== 'function') return;
-    // maximumAge 0 — never accept a browser-cached stale fix from a previous session.
-    const OPTS = { enableHighAccuracy: true, timeout: 12000, maximumAge: 0 };
-    let best = null; // last accepted fix { lng, lat, accuracy, at }
-    const onOk = pos => {
-      const { longitude, latitude, accuracy } = pos.coords || {};
-      const next = nextFix(best, { lng: longitude, lat: latitude, accuracy }, Date.now());
-      // The filter returns the previous fix unchanged when this reading is
-      // vague or an impossible jump, so the dot never lies about the position.
-      if (!next || next === best) return;
-      best = next;
-      setCoords({ lng: best.lng, lat: best.lat, accuracy: best.accuracy });
+    const geo = navigator.geolocation;
+    if (typeof geo?.watchPosition !== 'function') return;
+    let highId = null;
+    let lowId = null;
+    let stopped = false;
+
+    const startLowWatch = () => {
+      if (stopped || lowId != null) return;
+      lowId = geo.watchPosition(acceptFix, () => {}, GEO_LOW);
+      geo.getCurrentPosition?.(acceptFix, () => {}, GEO_LOW);
     };
-    const onErr = () => { /* keep fallback; a failed permission is not a fake pin */ };
-    let id = navigator.geolocation.watchPosition(onOk, onErr, OPTS);
-    // Fire a fresh high-accuracy fix now so the dot lands quickly instead of
-    // waiting for the first watchPosition tick (often a stale cached value).
-    navigator.geolocation.getCurrentPosition?.(onOk, onErr, OPTS);
+    const onErr = err => {
+      // Permission denied cannot be fixed by asking again. A timeout or an
+      // unavailable high-accuracy fix often succeeds at low accuracy.
+      if (err?.code !== 1) startLowWatch();
+    };
+    const startHigh = () => {
+      if (stopped) return;
+      highId = geo.watchPosition(acceptFix, onErr, GEO_HIGH);
+      // Fire a fresh fix now so the dot lands quickly instead of waiting for
+      // the first watchPosition tick (often a stale cached value).
+      geo.getCurrentPosition?.(acceptFix, onErr, GEO_HIGH);
+    };
+
+    startHigh();
     const onHide = () => {  // battery: no GPS while backgrounded
-      navigator.geolocation.clearWatch(id);
-      if (!document.hidden) id = navigator.geolocation.watchPosition(onOk, onErr, OPTS);
+      if (document.hidden){
+        if (highId != null) geo.clearWatch(highId);
+        if (lowId != null) geo.clearWatch(lowId);
+        highId = null;
+        lowId = null;
+      } else {
+        startHigh();
+      }
     };
     document.addEventListener('visibilitychange', onHide);
-    return () => { navigator.geolocation.clearWatch(id); document.removeEventListener('visibilitychange', onHide); };
-  }, []);
+    return () => {
+      stopped = true;
+      if (highId != null) geo.clearWatch(highId);
+      if (lowId != null) geo.clearWatch(lowId);
+      document.removeEventListener('visibilitychange', onHide);
+    };
+  }, [acceptFix]);
 
   // first real session → preferences onboarding once (unless already filled
   // locally OR remotely — a fresh device must still see the cloud's chips).
@@ -146,7 +202,12 @@ function Shell(){
   // goes through this guard: one bad screen must degrade to a fallback for that
   // screen only, never a dead app shell.
   const reset = () => { setStack([]); setTab('home'); setPrefsStage(false); };
-  const guard = children => <ScreenErrorBoundary onReset={reset}>{children}</ScreenErrorBoundary>;
+  // Changing tab/stack/refresh retries a screen that had crashed. The key
+  // remounts a boundary whose subtree identity changed (e.g. the route sheet).
+  const resetKey = `${tab}:${stack.length}:${stack[stack.length - 1]?.name || ''}:${refreshKey}`;
+  const guard = (children, key, onReset = reset) => (
+    <ScreenErrorBoundary key={key} onReset={onReset} resetKey={resetKey}>{children}</ScreenErrorBoundary>
+  );
 
   if (loading) return guard(
     <main className="boot-loading" data-testid="boot-loading" aria-busy="true">
@@ -209,7 +270,7 @@ function Shell(){
   };
   const top = stack[stack.length - 1];
   const hasFix = !(coords.lng === FALLBACK_CENTER.lng && coords.lat === FALLBACK_CENTER.lat);
-  const screenProps = { coords, hasFix, push, pop, showToast, setTab: switchTab, user, signOut: doSignOut, openDirections };
+  const screenProps = { coords, hasFix, push, pop, showToast, setTab: switchTab, user, signOut: doSignOut, openDirections, requestFix };
   let body;
   if (top?.name === 'search') body = <SearchResults query={top.query} {...screenProps}/>;
   else if (top?.name === 'browse') body = <Browse kind={top.kind} {...screenProps}/>;
@@ -237,13 +298,16 @@ function Shell(){
         </PullToRefresh>
       )}
       {!stack.length && <TabBar tab={tab} onTab={t => { setStack([]); setTab(t); }} />}
-      {routePlace && (
+      {routePlace && guard(
         <RouteSheet
           place={routePlace}
           coords={coords}
           hasFix={hasFix}
+          requestFix={requestFix}
           onClose={() => setRoutePlace(null)}
-        />
+        />,
+        'route:' + (routePlace.id || routePlace.name || ''),
+        () => setRoutePlace(null),
       )}
     </div>
   );

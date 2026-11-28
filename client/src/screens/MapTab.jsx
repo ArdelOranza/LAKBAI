@@ -9,11 +9,13 @@ import { Map, MapMarker, MarkerContent } from '@/components/ui/map';
 import { pinPhoto } from '../pinPhoto.js';
 import { mergePins } from '../pinDedupe.js';
 import { Chip } from '../ui.jsx';
+import { attachCarouselDrag } from '../carousel.js';
 import SpotPopup from './SpotPopup.jsx';
 import AddPlace from './AddPlace.jsx';
 
-const RADII = [[1,'1 km'],[5,'Within 5 km'],[10,'10 km']];
+const RADII = [[null,'All Pangasinan'],[1,'1 km'],[5,'Within 5 km'],[10,'10 km']];
 const RADIUS_ZOOM = { 1: 13, 5: 11.5, 10: 10.5 };
+const ALL_ZOOM = 9.5;
 // Below this zoom the map is a city/region view: 80 name labels turn into a
 // wall. Pins stay, names wait until the traveler is close enough to read them.
 const PIN_DETAIL_ZOOM = 12.5;
@@ -137,7 +139,7 @@ function declutterPins(root){
 }
 
 
-export default function MapTab({ coords, push, showToast, user, setTab, openDirections }){
+export default function MapTab({ coords, push, showToast, user, setTab, openDirections, requestFix }){
   const [radius, setRadius] = useState(5);
   const [filter, setFilter] = useState('All');
   // The one shared catalogue (curated + community + dataset), not a per-query
@@ -162,6 +164,8 @@ export default function MapTab({ coords, push, showToast, user, setTab, openDire
   const viewRef = useRef(viewport);
   const mapRef = useRef(null);
   const shellRef = useRef(null);
+  const categoryRowRef = useRef(null);
+  const distanceRowRef = useRef(null);
   const declutterTimer = useRef(0);
 
   function markDetail(on){
@@ -196,7 +200,7 @@ export default function MapTab({ coords, push, showToast, user, setTab, openDire
 
   function pickRadius(km){
     setRadius(km);
-    const zoom = RADIUS_ZOOM[km];
+    const zoom = km == null ? ALL_ZOOM : RADIUS_ZOOM[km];
     markDetail(zoom >= PIN_DETAIL_ZOOM);
     moveTo(viewRef.current.center, zoom);
   }
@@ -225,12 +229,27 @@ export default function MapTab({ coords, push, showToast, user, setTab, openDire
   }, [coords.lng, coords.lat, hasFix, following]); // eslint-disable-line react-hooks/exhaustive-deps
 
   function locateMe(){
-    if (!hasFix) { showToast('Waiting for GPS fix — enable location to see yourself', 'error'); return; }
+    const asked = requestFix?.();
+    if (!hasFix){
+      if (asked === false) { showToast('Location is unavailable on this device', 'error'); return; }
+      // Wait for the fresh fix, then the first-fix effect centres the map.
+      setFollowing(true);
+      showToast('Finding your location…');
+      return;
+    }
     markDetail(14 >= PIN_DETAIL_ZOOM);
     moveTo([coords.lng, coords.lat], 14);
     setCenteredOnFix(true);
     setFollowing(true);
   }
+
+  useEffect(() => {
+    const offs = [
+      attachCarouselDrag(categoryRowRef.current),
+      attachCarouselDrag(distanceRowRef.current),
+    ];
+    return () => offs.forEach(off => off());
+  }, []);
 
   useEffect(() => () => clearTimeout(declutterTimer.current), []);
 
@@ -248,11 +267,12 @@ export default function MapTab({ coords, push, showToast, user, setTab, openDire
     return () => { alive = false; };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // A filter or radius change must close a popup that no longer belongs to the
-  // visible set (GPS moving the spot out of radius does too, via coords).
-  useEffect(() => { setSelectedSpot(null); }, [filter, radius, coords.lng, coords.lat]);
+  // A filter or radius change closes a popup that no longer belongs to the
+  // visible set. GPS jitter must not: only close when the place actually
+  // leaves the visible set (the effect below), not on every coordinate tick.
+  useEffect(() => { setSelectedSpot(null); }, [filter, radius]);
 
-  const withinRadius = place => !hasFix || !Number.isFinite(place.lng) || !Number.isFinite(place.lat)
+  const withinRadius = place => radius == null || !hasFix || !Number.isFinite(place.lng) || !Number.isFinite(place.lat)
     || haversineKm(coords.lng, coords.lat, place.lng, place.lat) <= radius;
   // Places without coordinates can't be pinned — drop them, never render an
   // invalid marker.
@@ -278,14 +298,25 @@ export default function MapTab({ coords, push, showToast, user, setTab, openDire
     [filtered, filteredDiscover],
   );
 
+  // Close the popup only when its place is genuinely gone from the visible
+  // set (filtered out, or moved beyond the chosen radius). A GPS jitter tick
+  // that keeps the same place visible leaves it open.
+  useEffect(() => {
+    if (!selectedSpot) return;
+    const visible = shown.spots.some(s => s.id === selectedSpot.id)
+      || shown.discover.some(p => p.id === selectedSpot.id);
+    if (!visible) setSelectedSpot(null);
+  }, [shown, selectedSpot]);
+
   return (
     <div ref={shellRef} className="pins-far" style={{ position:'relative', flex:1, minHeight:0, display:'flex', flexDirection:'column' }}>
       <Map
         ref={mapRef}
         viewport={viewport}
         onViewportChange={onViewChange}
+        onUserPan={() => setFollowing(false)}
         center={[coords.lng, coords.lat]}
-        zoom={RADIUS_ZOOM[radius]}
+        zoom={radius == null ? ALL_ZOOM : RADIUS_ZOOM[radius]}
         theme="light"
         className="absolute inset-0"
       >
@@ -338,30 +369,34 @@ export default function MapTab({ coords, push, showToast, user, setTab, openDire
         ))}
       </Map>
 
-      <div style={{ position:'absolute', top:12, left:12, right:12, zIndex:5, background:'rgba(255,255,255,.97)', borderRadius:999, padding:'11px 16px', boxShadow:'0 10px 24px -14px rgba(15,23,42,.3)', display:'flex', alignItems:'center', gap:8, cursor:'pointer' }} onClick={() => push({ name:'search', query:'' })} role="button" tabIndex={0} onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); push({ name:'search', query:'' }); } }}>
+      <div style={{ position:'absolute', top:12, left:12, right:12, zIndex:20, background:'rgba(255,255,255,.97)', borderRadius:999, padding:'11px 16px', boxShadow:'0 10px 24px -14px rgba(15,23,42,.3)', display:'flex', alignItems:'center', gap:8, cursor:'pointer' }} onClick={() => push({ name:'search', query:'' })} role="button" tabIndex={0} onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); push({ name:'search', query:'' }); } }}>
         <Search size={17} color="var(--muted-ink)"/>
         <span style={{ color:'var(--muted-ink)', fontSize:14 }}>Search places, food, events…</span>
       </div>
 
-      <div className="map-chips">
-        {RADII.map(([km, label]) => <Chip key={km} active={radius === km} onClick={() => pickRadius(km)} testid={'radius-' + km}>{label}</Chip>)}
-        {FILTERS.map(([f, Icon]) => (
-          <Chip key={f} active={filter === f} onClick={() => setFilter(f)}>
-            <span style={{ display:'inline-flex', alignItems:'center', gap:6 }}><Icon size={14}/>{f}</span>
-          </Chip>
-        ))}
+      <div className="map-filters">
+        <div className="map-chips" data-row="categories" ref={categoryRowRef}>
+          {FILTERS.map(([f, Icon]) => (
+            <Chip key={f} active={filter === f} onClick={() => setFilter(f)}>
+              <span style={{ display:'inline-flex', alignItems:'center', gap:6 }}><Icon size={14}/>{f}</span>
+            </Chip>
+          ))}
+        </div>
+        <div className="map-chips" data-row="distance" ref={distanceRowRef}>
+          {RADII.map(([km, label]) => <Chip key={String(km)} active={radius === km} onClick={() => pickRadius(km)} testid={'radius-' + (km == null ? 'all' : km)}>{label}</Chip>)}
+        </div>
       </div>
 
-      {busy && <div style={{ position:'absolute', top:110, left:12, zIndex:5 }}><span className="shimmer chip" style={{ background:'#fff' }}>Loading nearby…</span></div>}
+      {busy && <div style={{ position:'absolute', top:142, left:12, zIndex:20 }}><span className="shimmer chip" style={{ background:'#fff' }}>Loading nearby…</span></div>}
       {!busy && !shown.spots.length && !shown.discover.length && (
-        <div style={{ position:'absolute', top:110, left:12, right:12, zIndex:5, display:'grid', gap:6, justifyItems:'start' }}>
+        <div style={{ position:'absolute', top:142, left:12, right:12, zIndex:20, display:'grid', gap:6, justifyItems:'start' }}>
           <span className="chip" style={{ background:'#fff' }}>No stops here yet — widen the radius.</span>
           <button type="button" data-testid="add-place-link" onClick={() => setAddOpen(true)} style={{ background:'none', border:'none', padding:'2px 4px', fontSize:12.5, fontWeight:600, color:'var(--primary)' }}>
             Can't find it? Add a missing place
           </button>
         </div>
       )}
-      {!busy && shown.spots.length > 0 && !shown.discover.length && <div style={{ position:'absolute', top:110, left:12, zIndex:5 }}><span className="chip" style={{ background:'#fff' }}>{shown.spots.length} place{shown.spots.length === 1 ? '' : 's'}{filter === 'All' ? '' : ' · ' + filter.toLowerCase()}</span></div>}
+      {!busy && shown.spots.length > 0 && !shown.discover.length && <div style={{ position:'absolute', top:142, left:12, zIndex:20 }}><span className="chip" style={{ background:'#fff' }}>{shown.spots.length} place{shown.spots.length === 1 ? '' : 's'}{filter === 'All' ? '' : ' · ' + filter.toLowerCase()}</span></div>}
 
       <button
         type="button"
@@ -369,7 +404,7 @@ export default function MapTab({ coords, push, showToast, user, setTab, openDire
         aria-label="Locate me"
         title={hasFix ? 'Centre on my location' : 'Waiting for GPS…'}
         onClick={locateMe}
-        style={{ position:'absolute', right:12, bottom:78, zIndex:6, width:46, height:46, borderRadius:'50%', border:'1px solid #EDF1F7', background:'#fff', color:'var(--primary)', display:'grid', placeItems:'center', boxShadow:'0 10px 24px -12px rgba(15,23,42,.45)', padding:0 }}
+        style={{ position:'absolute', right:12, bottom:78, zIndex:20, width:46, height:46, borderRadius:'50%', border:'1px solid #EDF1F7', background:'#fff', color:'var(--primary)', display:'grid', placeItems:'center', boxShadow:'0 10px 24px -12px rgba(15,23,42,.45)', padding:0 }}
       >
         <LocateFixed size={20}/>
       </button>
@@ -380,7 +415,7 @@ export default function MapTab({ coords, push, showToast, user, setTab, openDire
         aria-label="Add a missing place"
         title="Add a missing place"
         onClick={() => { setSelectedSpot(null); setAddOpen(true); }}
-        style={{ position:'absolute', right:12, bottom:'calc(134px + var(--safe-bottom))', zIndex:6, width:48, height:48, borderRadius:'50%', border:'1px solid #EDF1F7', background:'#fff', color:'var(--primary)', display:'grid', placeItems:'center', boxShadow:'0 10px 24px -12px rgba(10,37,64,.28)', padding:0 }}
+        style={{ position:'absolute', right:12, bottom:'calc(134px + var(--safe-bottom))', zIndex:20, width:48, height:48, borderRadius:'50%', border:'1px solid #EDF1F7', background:'#fff', color:'var(--primary)', display:'grid', placeItems:'center', boxShadow:'0 10px 24px -12px rgba(10,37,64,.28)', padding:0 }}
       >
         <MapPinPlus size={22}/>
       </button>
