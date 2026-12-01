@@ -99,10 +99,12 @@ function Shell(){
   // Pull-to-refresh: clear cached feeds & place lists, wake the API + pull
   // fresh admin photos, then re-mount the screen so it re-fetches. Never rejects.
   const refreshApp = async () => {
-    clearHomeCache(user);
-    bustCatalogueCache();
-    bustSpotsCache();
-    await warmUp().catch(() => {});
+    // Network-first: only drop cached home feed after warmUp runs so pulling to
+    // refresh while offline never wipes the last good offline catalogue.
+    const fresh = await warmUp().catch(() => []);
+    if (Array.isArray(fresh) && fresh.length) {
+      clearHomeCache(user);
+    }
     setRefreshKey(k => k + 1);
   };
 
@@ -165,6 +167,14 @@ function Shell(){
     const cur = user?.id || null;
     prevUserRef.current = cur;
     if (prev && !cur) {
+      try {
+        clearHomeCache({ id: prev });
+        clearLocalPlans({ id: prev });
+        localStorage.removeItem(`lakbai.chat:${prev}`);
+        localStorage.removeItem(`lakbai.prefs:${prev}`);
+        localStorage.removeItem(`lakbai.prefsSeen:${prev}`);
+      } catch { /* storage blocked */ }
+      sessionClear();
       setStack([]);
       setTab('home');
       setPrefsStage(false);
@@ -192,7 +202,7 @@ function Shell(){
       if (err?.code !== 1) startLowWatch();
     };
     const startHigh = () => {
-      if (stopped) return;
+      if (stopped || highId != null) return;
       highId = geo.watchPosition(acceptFix, onErr, GEO_HIGH);
       // Fire a fresh fix now so the dot lands quickly instead of waiting for
       // the first watchPosition tick (often a stale cached value).
@@ -223,13 +233,13 @@ function Shell(){
   // locally OR remotely: a fresh device must still see the cloud's chips).
   useEffect(() => {
     if (!user || prefsStage || recovery) return;
-    if (localStorage.getItem(`lakbai.prefsSeen:${user.id}`)) return;
+    try { if (localStorage.getItem(`lakbai.prefsSeen:${user.id}`)) return; } catch { /* storage blocked */ }
     let alive = true;
     loadPrefs(user)
       .then(p => {
         if (!alive) return;
         if ((p?.preferences || []).length > 0) {
-          try { localStorage.setItem(`lakbai.prefsSeen:${user.id}`, '1'); } catch { /* storage full */ }
+          try { try { localStorage.setItem(`lakbai.prefsSeen:${user.id}`, '1'); } catch { /* storage full */ } } catch { /* storage full */ }
         } else {
           setPrefsStage(true);
         }
@@ -284,7 +294,7 @@ function Shell(){
   const prefsOnce = checked => (
     <Preferences
       showToast={showToast}
-      onContinue={() => { if (user) localStorage.setItem(`lakbai.prefsSeen:${user.id}`, '1'); setPrefsStage(false); checked && checked(); }}
+      onContinue={() => { if (user) try { localStorage.setItem(`lakbai.prefsSeen:${user.id}`, '1'); } catch { /* storage full */ } setPrefsStage(false); checked && checked(); }}
     />
   );
 

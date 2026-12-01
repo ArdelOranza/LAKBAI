@@ -5,19 +5,25 @@
  */
 import { apiUrl } from './apiBase.js';
 
-export async function fetchSpots(){
+export async function fetchSpots({ timeoutMs = 10000 } = {}){
   let local = [];
   try { local = JSON.parse(localStorage.getItem('lakbai.spots') || '[]'); } catch { local = []; }
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(new Error('Spots request timed out')), timeoutMs);
   try {
-    const r = await fetch(apiUrl('/api/spots'), { cache: 'no-store' });
+    const r = await fetch(apiUrl('/api/spots'), { cache: 'no-store', signal: controller.signal });
     if (!r.ok) throw new Error('spots unavailable');
     const { spots } = await r.json();
-    try { localStorage.setItem('lakbai.spots', JSON.stringify(spots)); } catch { /* full storage */ }
-    return spots;
+    if (Array.isArray(spots) && spots.length) {
+      try { localStorage.setItem('lakbai.spots', JSON.stringify(spots)); } catch { /* full storage */ }
+    }
+    return Array.isArray(spots) ? spots : local;
   } catch (e) {
     // Offline: serve the last good catalogue if we have one.
     if (local.length) return local;
     throw e;
+  } finally {
+    clearTimeout(timer);
   }
 }
 

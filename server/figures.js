@@ -9,7 +9,7 @@ const UNITS = [
   'days?', 'weeks?', 'months?', 'years?', 'percent', 'php', 'pesos?',
   'km', 'm', '%', '₱', '★', 'stars?',
 ].join('|');
-const UNIT_NUMBER = new RegExp(`(\\d[\\d,]*(?:\\.\\d+)?)\\s*(?:${UNITS})`, 'gi');
+const UNIT_NUMBER = new RegExp(`(\\d[\\d,]*(?:\\.\\d+)?)\\s*(?:${UNITS})(?![a-z])`, 'gi');
 // "rated 4.9", "rating: 4.9", "★ 4.9" — a rating context also names a figure.
 const RATED = /(?:rated|rating|score|stars?|★)\s*[:;]?\s*(\d(?:\.\d+)?)/gi;
 const NUM = /\d[\d,]*(?:\.\d+)?/g;

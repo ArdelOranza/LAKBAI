@@ -122,6 +122,38 @@ function primaryCategory(place){
 
 const KINDS = [['All','all'],['Places','places'],['Food','food'],['Events','events']];
 
+const PLUS_CODE_RE = /\b[23456789CFGHJMPQRVWX]{4,8}\+[23456789CFGHJMPQRVWX]{0,3}\b/g;
+
+/** Strip raw Plus Codes and messy punctuation so cards show a readable place address. */
+function cleanLocation(p){
+  const town = String(p?.town || p?.hint || '').trim();
+  const raw = String(p?.address || '')
+    .replace(PLUS_CODE_RE, ' ')
+    .replace(/(?:^|\s)[/|,;:-]+(?=\s|$)/g, ' ')
+    .replace(/^[\s,/|;:-]+|[\s,/|;:-]+$/g, '')
+    .replace(/\s*,\s*,+/g, ', ')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+  if (raw && raw.length >= 4) {
+    if (town && !raw.toLowerCase().includes(town.toLowerCase())) return `${raw}, ${town}`;
+    return raw;
+  }
+  return town ? `${town}, Pangasinan` : 'Pangasinan';
+}
+
+/** Compact fee badge ("Free", "₱100", "₱50-₱100") so prices never clip mid-number. */
+function compactFee(raw){
+  if (raw == null || raw === '') return '';
+  const label = feeLabel(raw);
+  if (!label) return '';
+  if (/^free$/i.test(label) || /\bfree\b/i.test(label)) return 'Free';
+  const range = label.match(/(?:₱|PHP|Php|P\s?)\s*([\d,]+)\s*[-–to]+\s*(?:₱|PHP|Php|P\s?)?\s*([\d,]+)/i);
+  if (range) return `₱${range[1]}-₱${range[2]}`;
+  const single = label.match(/(?:₱|PHP|Php|P\s?)\s*([\d,]+)/i);
+  if (single) return `₱${single[1]}`;
+  return label.length > 18 ? label.slice(0, 17).trimEnd() + '…' : label;
+}
+
 export default function SearchResults({ query, coords, hasFix = true, push, pop, showToast, user }){
   const [text, setText] = useState(query || '');
   const [kind, setKind] = useState('all');
@@ -348,9 +380,9 @@ export default function SearchResults({ query, coords, hasFix = true, push, pop,
           const dist = (hasFix && hasValidCoords) ? formatDistance(haversineKm(coords.lng, coords.lat, p.lng, p.lat)) : '';
           const thumb = placeImage(p, mapboxToken());
           const rating = Number(p.rating);
-          const locationText = p.address || (p.town ? p.town + ', Pangasinan' : (p.hint ? p.hint + ', Pangasinan' : 'Pangasinan'));
+          const locationText = cleanLocation(p);
           const cat = primaryCategory(p);
-          const fee = p.fees != null ? feeLabel(p.fees) : '';
+          const fee = compactFee(p.fees);
           return (
             <article
               key={p.id}
@@ -362,21 +394,26 @@ export default function SearchResults({ query, coords, hasFix = true, push, pop,
               onKeyDown={e => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); push({ name:'detail', place:p }); } }}
             >
               <div className="result-thumb">
-                <PhotoPlaceholder size={22}/>
+                <PhotoPlaceholder size={28}/>
                 {thumb && (
                   <img
                     src={thumb}
                     alt={p.name}
                     loading="lazy"
+                    decoding="async"
                     referrerPolicy="no-referrer"
                     onError={e => { e.currentTarget.style.display = 'none'; }}
                   />
                 )}
-              </div>
-
-              <div className="result-main">
-                <div className="result-top">
-                  <b className="result-name">{p.name}</b>
+                <div className="result-thumb-badges">
+                  <div className="result-thumb-left">
+                    {p.source === 'mapbox' && (
+                      <span data-testid="discover-tag" className="result-tag">
+                        <Compass size={10} strokeWidth={2.4}/>Discovered
+                      </span>
+                    )}
+                    {cat && <span className="result-cat">{cat}</span>}
+                  </div>
                   {rating > 0 && (
                     <span className="result-rating" aria-label={`Rated ${rating}`}>
                       <Star size={11} fill="currentColor" strokeWidth={0}/>
@@ -384,32 +421,22 @@ export default function SearchResults({ query, coords, hasFix = true, push, pop,
                     </span>
                   )}
                 </div>
+              </div>
 
-                <div className="result-meta">
-                  <span className="result-addr">{locationText}</span>
-                  {dist && (
-                    <>
-                      <span className="result-dot" aria-hidden="true">·</span>
-                      <span className="result-dist">
-                        <MapPin size={11} strokeWidth={2.2}/>{dist}
-                      </span>
-                    </>
+              <div className="result-main">
+                <div className="result-top">
+                  <b className="result-name">{p.name}</b>
+                  {fee && (
+                    <span className={'result-fee' + (fee === 'Free' ? ' is-free' : '')}>{fee}</span>
                   )}
                 </div>
 
-                <div className="result-foot">
-                  <div className="result-pills">
-                    {p.source === 'mapbox' && (
-                      <span data-testid="discover-tag" className="result-tag">
-                        <Compass size={10} strokeWidth={2.5}/>Discovered
-                      </span>
-                    )}
-                    {cat && <span className="result-cat">{cat}</span>}
-                    {fee && (
-                      <span className={'result-fee' + (fee === 'Free' ? ' is-free' : '')}>{fee}</span>
-                    )}
-                  </div>
-                  <span className="result-go" aria-hidden="true"><ChevronRight size={16}/></span>
+                <div className="result-meta">
+                  <span className="result-addr">
+                    <MapPin size={12} strokeWidth={2.1} aria-hidden="true"/>
+                    <span>{locationText}</span>
+                  </span>
+                  {dist && <span className="result-dist">{dist}</span>}
                 </div>
               </div>
             </article>

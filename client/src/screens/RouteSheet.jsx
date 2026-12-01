@@ -103,17 +103,33 @@ export default function RouteSheet({ place, coords, hasFix = true, requestFix, o
   );
   const preview = useMemo(() => (route && !nav ? overviewCam : null), [route, nav, overviewCam]);
 
-  // Debounced auto-reroute when the traveler drifts more than 50 m off route,
-  // rate-limited to at most once every 12 seconds.
+  const reroutingRef = useRef(false);
+  const rerouteCtrlRef = useRef(null);
+  const latestCoordsRef = useRef(coords);
+  latestCoordsRef.current = coords;
+
+  useEffect(() => () => {
+    rerouteCtrlRef.current?.abort();
+  }, [dest?.lng, dest?.lat]);
+
+  // Debounced auto-reroute when the traveler drifts beyond accuracy-adjusted
+  // off-route threshold, rate-limited to at most once every 12 seconds.
+  const offRouteThreshold = Math.max(OFF_ROUTE_M, (Number(coords?.accuracy) || 0) * 1.5);
+  const isOffRoute = Boolean(hasFix && dest && nav && !nav.arrived && nav.offM > offRouteThreshold);
   useEffect(() => {
-    if (!hasFix || !dest || !nav || nav.arrived || !(nav.offM > OFF_ROUTE_M) || rerouting) return undefined;
-    const ctrl = new AbortController();
+    if (!isOffRoute || reroutingRef.current) return undefined;
     const wait = Math.max(REROUTE_DEBOUNCE_MS, REROUTE_MIN_MS - (Date.now() - lastRerouteRef.current));
     const timer = setTimeout(() => {
-      if (!aliveRef.current || ctrl.signal.aborted) return;
+      if (!aliveRef.current || reroutingRef.current) return;
+      const from = latestCoordsRef.current;
+      if (!from || !dest) return;
+      reroutingRef.current = true;
       lastRerouteRef.current = Date.now();
       setRerouting(true);
-      fetchRoute({ from: coords, to: dest, token: mapboxToken(), signal: ctrl.signal })
+      rerouteCtrlRef.current?.abort();
+      const ctrl = new AbortController();
+      rerouteCtrlRef.current = ctrl;
+      fetchRoute({ from, to: dest, token: mapboxToken(), signal: ctrl.signal })
         .then(r => {
           if (aliveRef.current && !ctrl.signal.aborted) {
             setRoute(r);
@@ -121,13 +137,14 @@ export default function RouteSheet({ place, coords, hasFix = true, requestFix, o
           }
         })
         .catch(() => { /* keep active route on transient reroute error */ })
-        .finally(() => { if (aliveRef.current) setRerouting(false); });
+        .finally(() => {
+          reroutingRef.current = false;
+          if (rerouteCtrlRef.current === ctrl) rerouteCtrlRef.current = null;
+          if (aliveRef.current) setRerouting(false);
+        });
     }, wait);
-    return () => {
-      clearTimeout(timer);
-      ctrl.abort();
-    };
-  }, [hasFix, dest?.lng, dest?.lat, nav?.offM, nav?.arrived, rerouting, coords?.lng, coords?.lat]); // eslint-disable-line react-hooks/exhaustive-deps
+    return () => clearTimeout(timer);
+  }, [isOffRoute, dest?.lng, dest?.lat]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Optional spoken turn cues via Web Speech API.
   useEffect(() => {

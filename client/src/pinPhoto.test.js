@@ -49,16 +49,6 @@ describe('pinPhoto', () => {
     expect(pinPhoto({ photos: [], photo: null }, true)).toBeNull();
     expect(pinPhoto(null, true)).toBeNull();
   });
-
-  it('never puts a photo on a restaurant pin — restaurants stay icons', () => {
-    const resto = { name: 'Silverios', categories: ['Food', 'Dining'], photos: [CURATED] };
-    expect(pinPhoto(resto, true)).toBeNull();
-    const cafe = { name: 'Pisces Coffee Hub', categories: ['Specialty Cafés, Bakeries & Milk Tea'], photos: [WIKI_960] };
-    expect(pinPhoto(cafe, true)).toBeNull();
-    // A beach keeps its photo: the rule is about dining pins only.
-    const beach = { name: 'Patar Beach', categories: ['Beach & Coastal'], photos: [CURATED] };
-    expect(pinPhoto(beach, true)).toBe(CURATED);
-  });
 });
 
 describe('isStaticMap', () => {

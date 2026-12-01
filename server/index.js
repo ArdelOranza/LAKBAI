@@ -4,6 +4,7 @@ const cors = require('cors');
 const app = express();
 // Render terminates TLS one hop in front of the container, so req.ip is the
 // traveller's address (the rate limiter keys on it, not on the proxy's).
+app.disable('x-powered-by');
 app.set('trust proxy', 1);
 
 // Only the shipped front ends may call this API from a browser. A wildcard
@@ -78,7 +79,7 @@ function rateLimit({ windowMs, max, maxEntries = 5000 }){
 // below what would exhaust the free provider quotas.
 app.use(['/api/chat', '/api/recommend', '/api/plan', '/api/places'], rateLimit({ windowMs: 60_000, max: 30 }));
 // Lightweight upstream-backed routes: still bounded per IP.
-app.use(['/api/emergency', '/api/weather'], rateLimit({ windowMs: 60_000, max: 60 }));
+app.use(['/api/emergency', '/api/weather', '/api/search'], rateLimit({ windowMs: 60_000, max: 60 }));
 // Never cache admin responses in browsers or CDNs so photo/spot edits show immediately.
 app.use('/api/admin', (req, res, next) => {
   res.set('Cache-Control', 'no-store');
@@ -540,7 +541,7 @@ app.get('/api/search', async (req, res) => {
   res.set('Cache-Control', 'no-store');
   try {
     await ensureAdminReady();
-    const q = String(req.query.q || '').trim();
+    const q = String(req.query.q || '').trim().slice(0, 120);
     const qNorm = searchNorm(q);
     const qTokens = qNorm ? qNorm.split(' ').filter(Boolean) : [];
     const here = parseProximity(req.query.proximity);
@@ -700,13 +701,15 @@ app.use((err, req, res, next) => {
 
 const PORT = process.env.PORT || 3001;
 if (require.main === module){
-  // Load the persisted admin documents before accepting traffic, so a cold
-  // start serves the real spots/photos (not the empty defaults) immediately.
+  // Bind port immediately so health checks pass during cold starts; routes await
+  // readiness individually while warm-up runs in the background.
   const warm = [adminStore.ready(), adminPhotos.ready(), photoCache.ready()];
   Promise.allSettled(warm).then(results => {
     const failed = results.filter(r => r.status === 'rejected');
     if (failed.length) console.warn('Admin store warm-up failed:', failed.map(r => r.reason && r.reason.message).join('; '));
-    app.listen(PORT, () => console.log('Lakbai server on ' + PORT));
   });
+  const server = app.listen(PORT, () => console.log('Lakbai server on ' + PORT));
+  server.keepAliveTimeout = 65_000;
+  server.headersTimeout = 66_000;
 }
 module.exports = app;

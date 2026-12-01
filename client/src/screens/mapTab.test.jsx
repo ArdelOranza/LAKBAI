@@ -223,23 +223,18 @@ describe('MapTab reads the shared catalogue', () => {
     await h.unmount();
   });
 
-  it('at 1 km non-dining pins show a photo, restaurant pins stay icons', async () => {
+  it('at 1 km the pin head shows a real, pin-sized photo instead of the glyph', async () => {
     const h = await mount();
     await clickChip(h, '1 km');
-    const restaurant = h.container.querySelector('button.spot-pin[aria-label="Sunset Grill"]');
-    expect(restaurant.className).toContain('bubble');
-    expect(restaurant.closest('[data-marker]').getAttribute('data-anchor')).toBe('center');
-    expect(restaurant.querySelector('.pin-dot')).toBeNull();
-    expect(restaurant.querySelector('.pin-bubble')).not.toBeNull();
-    // Dining pins never carry a photo: they keep the clean icon dot.
-    expect(restaurant.querySelector('img.pin-photo')).toBeNull();
-
-    // A non-dining pin still earns its real, pin-sized photo.
-    const view = h.container.querySelector('button.spot-pin.discover[aria-label="Balingasay Headland"]');
-    const img = view.querySelector('img.pin-photo');
+    const pin = h.container.querySelector('button.spot-pin[aria-label="Sunset Grill"]');
+    expect(pin.className).toContain('bubble');
+    expect(pin.closest('[data-marker]').getAttribute('data-anchor')).toBe('center');
+    expect(pin.querySelector('.pin-dot')).toBeNull();
+    expect(pin.querySelector('.pin-bubble')).not.toBeNull();
+    const img = pin.querySelector('img.pin-photo');
     expect(img).not.toBeNull();
-    expect(img.getAttribute('src')).toContain('balingasay.jpg');
-
+    expect(img.getAttribute('src')).toContain('upload.wikimedia.org');
+    expect(img.getAttribute('src')).toContain('/120px-');
     const beach = h.container.querySelector('button.spot-pin[aria-label="Dataset Beach"]');
     expect(beach.querySelector('img')).toBeNull();
     expect(beach.querySelector('.pin-bubble')).not.toBeNull();

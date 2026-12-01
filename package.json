@@ -2,11 +2,13 @@
   "name": "lakbai",
   "private": true,
   "version": "0.1.0",
-  "engines": { "node": ">=22.12.0" },
+  "engines": {
+    "node": ">=22.12.0"
+  },
   "scripts": {
     "dev": "npm --prefix client run dev",
     "build": "npm --prefix client run build",
     "preview": "npm --prefix client run preview",
-    "test": "npm --prefix client run test"
+    "test": "npm --prefix server test && npm --prefix client test && npm --prefix admin test"
   }
 }

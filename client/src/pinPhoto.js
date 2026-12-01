@@ -1,5 +1,3 @@
-import { kindsOf } from './kinds.js';
-
 /**
  * Photo inside a map pin (close view only).
  *
@@ -8,9 +6,6 @@ import { kindsOf } from './kinds.js';
  * hierarchy as every card: the first real photo the place already has
  * (curated → admin → committed Wikimedia). The Mapbox static map is a card
  * fallback, never a pin face — a map drawn inside a map reads as a second pin.
- *
- * Restaurants never carry a photo: a thumbnail of a dish on a pin is hard to
- * read and mixes up the map. Dining pins stay clean icons at every zoom.
  */
 
 /** True for a Mapbox Static Images URL (the card fallback, not a real photo). */
@@ -59,7 +54,6 @@ function pinSized(url){
  */
 export function pinPhoto(place, detailed = false){
   if (!detailed) return null;
-  if (kindsOf(place).includes('restaurant')) return null;
   const url = firstPhoto(place);
   if (!url || isStaticMap(url)) return null;
   return pinSized(url);

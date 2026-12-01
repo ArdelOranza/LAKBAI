@@ -11,9 +11,9 @@ export function photoUrls(spots){
 
 /** Pre-load image urls into the browser cache. Returns how many were queued. */
 export function preloadPhotos(spots, load){
-  const put = load || (typeof Image !== 'undefined' ? (u => { const i = new Image(); i.src = u; }) : null);
+  const put = load || (typeof Image !== 'undefined' ? (u => { const i = new Image(); i.referrerPolicy = 'no-referrer'; i.src = u; }) : null);
   if (!put) return 0;
-  const urls = photoUrls(spots).slice(0, 24);
+  const urls = [...new Set(photoUrls(spots))].slice(0, 6);
   for (const u of urls){ try { put(u); } catch { /* a dead image is never fatal */ } }
   return urls.length;
 }

@@ -67,7 +67,7 @@ async function askModel(system, payload, opts = {}){
       }),
     ]).finally(() => clearTimeout(timer));
   };
-  const nonempty = (r, label) => { if (typeof r !== 'string' || !r.trim()) throw Object.assign(new Error(label + ' returned empty'), { status: 502 }); return r; };
+  const nonempty = (r, label) => { if (typeof r !== 'string' || !r.trim()) throw Object.assign(new Error(label + ' returned empty'), { status: 502 }); if (typeof opts.validate === 'function') opts.validate(r); return r; };
   // Token Harbor takes the full payload: its free model has a 1M-token window,
   // so no compact copy is needed.
   try {
@@ -402,7 +402,7 @@ async function ask(message, proximity, deps = {}){
   // A provider with a smaller token window (Groq free tier) gets the same
   // question, trimmed to fit - so an exhausted Gemini quota is not a dead end.
   const compact = compactContext(message, proximity, extra, { profile: deps.profile, hasFix });
-  const raw = await askFn(SYSTEM, payload, { compact, maxTokens: GROQ_MAX_TOKENS });
+  const raw = await askFn(SYSTEM, payload, { compact, maxTokens: GROQ_MAX_TOKENS, validate: parseGrounded });
   const parsed = parseGrounded(raw);
   const entries = allEntries();
   const picked = hydrate(parsed.candidates, entries);

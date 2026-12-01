@@ -500,7 +500,7 @@ function readEntries(){
       if (!bySpot && townKey) {
         const townList = spotPhotos.byTown.get(townKey);
         if (townList) {
-          const fuzzy = townList.find(s => samePlaceName(s.name, e.name));
+          const fuzzy = townList.find(s => spotOverlayNameMatch(s.name, e.name));
           if (fuzzy) bySpot = fuzzy.photos;
         }
       }
@@ -511,6 +511,18 @@ function readEntries(){
 }
 
 const BASE_SPOT_BY_ID = new Map(SPOTS.map(s => [s.id, s]));
+
+function spotOverlayNameMatch(a, b){
+  const na = normalizedName(a), nb = normalizedName(b);
+  if (!na || !nb) return false;
+  if (na === nb) return true;
+  const wa = na.split(' ').filter(w => w.length > 2 && !STOP.has(w));
+  const wb = nb.split(' ').filter(w => w.length > 2 && !STOP.has(w));
+  if (!wa.length || !wb.length) return false;
+  const [shorter, longer] = wa.length <= wb.length ? [wa, new Set(wb)] : [wb, new Set(wa)];
+  if (shorter.length < 2) return false;
+  return shorter.every(w => longer.has(w));
+}
 
 function adminSpotPhotos(){
   const byId = new Map();

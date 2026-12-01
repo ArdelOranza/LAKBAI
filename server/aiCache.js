@@ -7,17 +7,19 @@ const MAX = 200;
 function createCache(max = MAX){
   const store = new Map();    // key -> { value, at, ttl }
   const inflight = new Map(); // key -> Promise
+  let generation = 0;
 
   async function cached(key, ttl, loader, opts = {}){
     const hit = store.get(key);
     if (hit && Date.now() - hit.at < hit.ttl) return hit.value;
     if (inflight.has(key)) return inflight.get(key);
 
+    const gen = generation;
     const pending = (async () => {
       try {
         const value = await loader();
         const shouldCache = typeof opts.shouldCache === 'function' ? opts.shouldCache(value) : true;
-        if (shouldCache) {
+        if (shouldCache && generation === gen) {
           if (store.has(key)) {
             store.delete(key);
           } else if (store.size >= max) {
@@ -27,17 +29,15 @@ function createCache(max = MAX){
         }
         return value;
       } catch (e) {
-        if (typeof opts.onError === 'function') opts.onError(e);
         if (hit){
-          // The provider failed but a stale answer is being served - tell the
-          // caller so it can arm the breaker (stale content past its TTL is not
-          // the same as a live answer, and the breaker must still engage).
           if (typeof opts.onStale === 'function') opts.onStale(e);
+          else if (typeof opts.onError === 'function') opts.onError(e);
           return hit.value; // stale value beats an outage
         }
+        if (typeof opts.onError === 'function') opts.onError(e);
         throw e;
       } finally {
-        inflight.delete(key);
+        if (inflight.get(key) === pending) inflight.delete(key);
       }
     })();
 
@@ -46,6 +46,7 @@ function createCache(max = MAX){
   }
 
   function clearCache(){
+    generation += 1;
     store.clear();
     inflight.clear();
   }
