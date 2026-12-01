@@ -1,24 +1,21 @@
 #!/usr/bin/env node
 /**
  * Smart bulk photo fetcher for LakbAI spots and dataset places.
+ * Zero external dependencies: loads .env natively (no dotenv required).
  *
- * Waterfall per place (highest quality for Pangasinan first):
- *   1. Google Places API (New)  (set GOOGLE_PLACES_API_KEY or GOOGLE_MAPS_API_KEY)
- *      Best coverage for Pangasinan restaurants, cafes, resorts, and local spots.
+ * Waterfall per place:
+ *   1. Google Places API (New)  (GOOGLE_PLACES_API_KEY or GOOGLE_MAPS_API_KEY)
+ *      Best hit rate for Pangasinan restaurants, cafes, resorts, and local spots.
  *   2. Wikimedia Commons        (free, no key needed; via server/photos.js)
- *      Best for major beaches, churches, falls, lighthouses, and plazas.
- *   3. Google Custom Search     (set GOOGLE_CSE_API_KEY + GOOGLE_CSE_ID)
- *      Fallback web image search with social-CDN and brochure/flyer filtering.
- *
- * Every candidate URL is verified (HTTP 200, image/* MIME, >= 15 KB) before saving.
- * Pass --mirror-supabase to download and re-host verified photos in your public
- * Supabase `place-photos` bucket so links never expire or get hotlink-blocked.
+ *   3. English Wikipedia        (free, no key needed; pageimages thumbnail lookup)
+ *   4. Google Custom Search     (GOOGLE_CSE_API_KEY + GOOGLE_CSE_ID)
  *
  * Usage:
  *   node scripts/bulk-fetch-photos.mjs --dry-run --limit=20
  *   node scripts/bulk-fetch-photos.mjs --supabase --mirror-supabase
- *   node scripts/bulk-fetch-photos.mjs --kind=restaurants --max-photos=3
+ *   node scripts/bulk-fetch-photos.mjs --kind=spots --max-photos=2
  */
+import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
@@ -27,11 +24,29 @@ const require = createRequire(import.meta.url);
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const rootDir = path.join(__dirname, '..');
 
-try {
-  require('dotenv').config({ path: path.join(rootDir, '.env') });
-} catch {
-  // dotenv optional when env vars are exported in the shell
+/** Load .env files natively without requiring dotenv in root node_modules. */
+function loadEnvFile(filePath) {
+  if (!fs.existsSync(filePath)) return false;
+  const raw = fs.readFileSync(filePath, 'utf8');
+  for (const line of raw.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith('#')) continue;
+    const eq = trimmed.indexOf('=');
+    if (eq <= 0) continue;
+    const key = trimmed.slice(0, eq).trim();
+    let val = trimmed.slice(eq + 1).trim();
+    if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
+      val = val.slice(1, -1);
+    }
+    if (process.env[key] === undefined || process.env[key] === '') {
+      process.env[key] = val;
+    }
+  }
+  return true;
 }
+
+loadEnvFile(path.join(rootDir, '.env'));
+loadEnvFile(path.join(rootDir, 'server', '.env'));
 
 const args = process.argv.slice(2);
 const flag = name => args.includes(`--${name}`);
@@ -43,11 +58,36 @@ const opt = (name, fallback = '') => {
 if (flag('supabase')) process.env.LAKBAI_STORE = 'supabase';
 const DRY_RUN = flag('dry-run');
 const MIRROR_SUPABASE = flag('mirror-supabase');
+const VERBOSE = flag('verbose');
+const NO_CACHE = flag('no-cache');
+const REFRESH = flag('refresh');
+const BULK_CACHE_FILE = path.join(rootDir, 'server', 'data', 'bulk-photo-cache.json');
+const HIT_TTL_MS = 90 * 24 * 60 * 60 * 1000;
+const MISS_TTL_MS = 14 * 24 * 60 * 60 * 1000;
+
+function readBulkCache() {
+  if (NO_CACHE) return {};
+  try {
+    const raw = JSON.parse(fs.readFileSync(BULK_CACHE_FILE, 'utf8'));
+    return raw && raw.entries && typeof raw.entries === 'object' ? raw.entries : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeBulkCache(entries) {
+  if (NO_CACHE) return;
+  fs.mkdirSync(path.dirname(BULK_CACHE_FILE), { recursive: true });
+  const tmp = `${BULK_CACHE_FILE}.${process.pid}.tmp`;
+  fs.writeFileSync(tmp, JSON.stringify({ version: 1, entries }, null, 2) + '\n', 'utf8');
+  fs.renameSync(tmp, BULK_CACHE_FILE);
+}
 const KIND = opt('kind', 'all').toLowerCase();
 const LIMIT = Number(opt('limit', '0')) || Infinity;
 const MAX_PHOTOS = Math.min(5, Math.max(1, Number(opt('max-photos', '1')) || 1));
-const DELAY_MS = Number(opt('delay', '350')) || 350;
-const MIN_IMAGE_BYTES = 15 * 1024;
+const DELAY_MS = Number(opt('delay', '450')) || 450;
+const MIN_IMAGE_BYTES = 10 * 1024;
+const USER_AGENT = 'Lakbai/1.0 (Pangasinan travel app; https://lakbai-app.onrender.com)';
 
 const adminSpots = require('../server/adminSpots.js');
 const adminPhotos = require('../server/adminPhotos.js');
@@ -66,20 +106,33 @@ const PUBLIC_BUCKET = 'place-photos';
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const isHttp = u => /^https?:\/\/\S+$/i.test(String(u || ''));
 const BLOCKED_HOSTS = /facebook\.com|fbcdn\.net|instagram\.com|cdninstagram\.com|tiktok\.com|scribd|pinterest\./i;
+const TRUSTED_DIRECT_HOSTS = /upload\.wikimedia\.org|lh3\.googleusercontent\.com|places\.googleapis\.com/i;
 const MIME_TO_EXT = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' };
 
-/** Verify the URL returns a real, non-tiny image and optionally return its bytes. */
+const providerErrors = new Set();
+function warnOnce(provider, msg) {
+  if (providerErrors.has(provider) && !VERBOSE) return;
+  providerErrors.add(provider);
+  console.warn(`warn  [${provider}] ${msg}`);
+}
+
+/** Verify an external URL returns a real image, downloading bytes when mirroring. */
 async function verifyImage(url, needBytes = false) {
   if (!isHttp(url) || BLOCKED_HOSTS.test(url)) return null;
+  if (!needBytes && TRUSTED_DIRECT_HOSTS.test(url)) {
+    return { url, contentType: 'image/jpeg', bytes: null };
+  }
   try {
     const r = await fetch(url, {
       method: needBytes ? 'GET' : 'HEAD',
       redirect: 'follow',
-      signal: AbortSignal.timeout(8000),
-      headers: { 'User-Agent': 'LakbAI-PhotoFetcher/1.0' },
+      signal: AbortSignal.timeout(10000),
+      headers: { 'User-Agent': USER_AGENT, Accept: 'image/*,*/*;q=0.8' },
     });
     if (!r.ok) {
-      if (!needBytes && r.status === 405) return verifyImage(url, true);
+      if (!needBytes && (r.status === 403 || r.status === 405)) {
+        return verifyImage(url, true);
+      }
       return null;
     }
     const ct = String(r.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
@@ -97,7 +150,6 @@ async function verifyImage(url, needBytes = false) {
   }
 }
 
-/** Upload verified image bytes into Supabase public `place-photos` bucket for permanent CDN URLs. */
 async function uploadToSupabase(placeId, index, img) {
   if (!SUPABASE_URL || !SUPABASE_SERVICE_KEY) {
     throw new Error('--mirror-supabase requires SUPABASE_URL and SUPABASE_SERVICE_KEY in .env');
@@ -119,7 +171,7 @@ async function uploadToSupabase(placeId, index, img) {
   });
   if (!r.ok) {
     const body = await r.text().catch(() => '');
-    throw new Error(`Supabase upload failed (HTTP ${r.status}): ${body.slice(0, 120)}`);
+    throw new Error(`Supabase upload failed (HTTP ${r.status}): ${body.slice(0, 140)}`);
   }
   return `${SUPABASE_URL}/storage/v1/object/public/${PUBLIC_BUCKET}/${objectPath}`;
 }
@@ -143,7 +195,11 @@ async function fetchGooglePlacesPhotos(name, town, lat, lng, maxCount) {
     body: JSON.stringify(body),
     signal: AbortSignal.timeout(8000),
   });
-  if (!r.ok) return [];
+  if (!r.ok) {
+    const errText = await r.text().catch(() => '');
+    warnOnce('google-places', `HTTP ${r.status}: ${errText.slice(0, 180)}`);
+    return [];
+  }
   const data = await r.json();
   const photos = (data?.places?.[0]?.photos || []).slice(0, maxCount);
   const urls = [];
@@ -151,7 +207,11 @@ async function fetchGooglePlacesPhotos(name, town, lat, lng, maxCount) {
     if (!p?.name) continue;
     const mediaUrl = `https://places.googleapis.com/v1/${p.name}/media?maxWidthPx=960&skipHttpRedirect=true&key=${encodeURIComponent(PLACES_KEY)}`;
     const m = await fetch(mediaUrl, { signal: AbortSignal.timeout(8000) });
-    if (!m.ok) continue;
+    if (!m.ok) {
+      const errText = await m.text().catch(() => '');
+      warnOnce('google-places-media', `HTTP ${m.status}: ${errText.slice(0, 160)}`);
+      continue;
+    }
     const media = await m.json();
     const uri = media?.photoUri;
     if (isHttp(uri) && trustedPhotoUrl(uri, name)) urls.push({ url: uri, source: 'google-places' });
@@ -159,12 +219,59 @@ async function fetchGooglePlacesPhotos(name, town, lat, lng, maxCount) {
   return urls;
 }
 
+/** Free fallback: English Wikipedia pageimages search for Pangasinan landmarks. */
+async function fetchWikipediaPhoto(name, town) {
+  const q = `${name} ${town} Pangasinan`.trim();
+  const url = 'https://en.wikipedia.org/w/api.php?' + new URLSearchParams({
+    action: 'query',
+    generator: 'search',
+    gsrsearch: q,
+    gsrlimit: '3',
+    prop: 'pageimages|extracts',
+    exintro: '1',
+    explaintext: '1',
+    exchars: '220',
+    piprop: 'thumbnail',
+    pithumbsize: '960',
+    format: 'json',
+    origin: '*',
+  });
+  const r = await fetch(url, {
+    headers: { 'User-Agent': USER_AGENT },
+    signal: AbortSignal.timeout(8000),
+  });
+  if (!r.ok) {
+    warnOnce('wikipedia', `HTTP ${r.status}`);
+    return null;
+  }
+  const data = await r.json();
+  const pages = Object.values(data?.query?.pages || {}).sort((a, b) => (a.index || 99) - (b.index || 99));
+  const nameLower = String(name || '').toLowerCase();
+  const townLower = String(town || '').toLowerCase().replace(/\s+city$/, '');
+  for (const p of pages) {
+    const src = p?.thumbnail?.source;
+    if (!src || !isHttp(src)) continue;
+    if (/\.svg|\.gif|flag_of|seal_of|locator|map/i.test(src)) continue;
+    const hay = `${p.title || ''} ${p.extract || ''}`.toLowerCase();
+    if (!hay.includes('pangasinan') && (!townLower || !hay.includes(townLower))) continue;
+    const titleWords = nameLower.split(/[^a-z0-9]+/).filter(w => w.length > 3);
+    if (titleWords.length && !titleWords.some(w => hay.includes(w))) continue;
+    if (!trustedPhotoUrl(src, name)) continue;
+    return { url: src, source: 'wikipedia' };
+  }
+  return null;
+}
+
 async function fetchGoogleCsePhotos(name, town, maxCount) {
   if (!CSE_KEY || !CSE_ID) return [];
   const q = `${name} ${town} Pangasinan`.trim();
   const url = `https://www.googleapis.com/customsearch/v1?key=${encodeURIComponent(CSE_KEY)}&cx=${encodeURIComponent(CSE_ID)}&q=${encodeURIComponent(q)}&searchType=image&num=6&imgSize=large&safe=active`;
   const r = await fetch(url, { signal: AbortSignal.timeout(8000) });
-  if (!r.ok) return [];
+  if (!r.ok) {
+    const errText = await r.text().catch(() => '');
+    warnOnce('google-cse', `HTTP ${r.status}: ${errText.slice(0, 180)}`);
+    return [];
+  }
   const data = await r.json();
   const out = [];
   for (const item of data?.items || []) {
@@ -180,26 +287,42 @@ async function fetchGoogleCsePhotos(name, town, maxCount) {
 async function lookupPhotos(place, cache) {
   const candidates = [];
 
-  // 1. Google Places API (New) - best for local Pangasinan restaurants, cafes, resorts
+  // 1. Google Places API (New)
   try {
     candidates.push(...await fetchGooglePlacesPhotos(place.name, place.town || '', Number(place.lat), Number(place.lng), MAX_PHOTOS));
-  } catch { /* fall through */ }
+  } catch (e) {
+    warnOnce('google-places', e?.message || String(e));
+  }
 
-  // 2. Wikimedia Commons - free, CC-licensed landmarks & beaches
+  // 2. Wikimedia Commons
   if (candidates.length < MAX_PHOTOS) {
     try {
       const wiki = await findCommonsPhoto(place.name, place.town || '', { cache });
       if (wiki?.src && trustedPhotoUrl(wiki.src, place.name)) {
         candidates.push({ url: wiki.src, source: 'wikimedia' });
       }
-    } catch { /* fall through */ }
+    } catch (e) {
+      warnOnce('wikimedia', e?.message || String(e));
+    }
   }
 
-  // 3. Google Custom Search Images - fallback
+  // 3. English Wikipedia pageimages (free, no key needed)
+  if (candidates.length < MAX_PHOTOS) {
+    try {
+      const wp = await fetchWikipediaPhoto(place.name, place.town || '');
+      if (wp) candidates.push(wp);
+    } catch (e) {
+      warnOnce('wikipedia', e?.message || String(e));
+    }
+  }
+
+  // 4. Google Custom Search Images
   if (candidates.length < MAX_PHOTOS) {
     try {
       candidates.push(...await fetchGoogleCsePhotos(place.name, place.town || '', MAX_PHOTOS - candidates.length));
-    } catch { /* fall through */ }
+    } catch (e) {
+      warnOnce('google-cse', e?.message || String(e));
+    }
   }
 
   const verified = [];
@@ -208,7 +331,10 @@ async function lookupPhotos(place, cache) {
     if (seen.has(c.url)) continue;
     seen.add(c.url);
     const img = await verifyImage(c.url, MIRROR_SUPABASE && !DRY_RUN);
-    if (!img) continue;
+    if (!img) {
+      if (VERBOSE) console.log(`skip  [unverified] ${c.url}`);
+      continue;
+    }
     verified.push({ ...c, img });
     if (verified.length >= MAX_PHOTOS) break;
   }
@@ -238,32 +364,63 @@ async function main() {
   }
 
   const batch = queue.slice(0, LIMIT);
+  const bulkCache = readBulkCache();
+  const providers = [
+    PLACES_KEY ? 'Google Places' : null,
+    'Wikimedia Commons',
+    'Wikipedia',
+    CSE_KEY && CSE_ID ? 'Google CSE' : null,
+  ].filter(Boolean);
+
   console.log(`Found ${queue.length} places missing photos. Processing ${batch.length} (max ${MAX_PHOTOS}/place)${DRY_RUN ? ' [dry-run]' : ''}${MIRROR_SUPABASE ? ' [mirror-supabase]' : ''}...`);
-  console.log(`Providers: ${PLACES_KEY ? 'Google Places -> ' : ''}Wikimedia Commons${CSE_KEY && CSE_ID ? ' -> Google CSE' : ''}`);
+  console.log(`Store: ${process.env.LAKBAI_STORE || 'file'} | Providers: ${providers.join(' -> ')}`);
   if (!PLACES_KEY) {
-    console.log('Tip: set GOOGLE_PLACES_API_KEY in .env for the best hit rate on Pangasinan restaurants and local spots.');
+    console.log('Tip: set GOOGLE_PLACES_API_KEY in .env for high hit rates on local Pangasinan restaurants and resorts.');
   }
 
   let saved = 0;
   let missed = 0;
+  let cacheHits = 0;
+  let dirtyCache = false;
   for (const item of batch) {
-    const hits = await lookupPhotos(item, cache);
-    if (!hits.length) {
-      missed += 1;
-      console.log(`miss  [${item.type}] ${item.name} (${item.town || 'Pangasinan'})`);
+    const cacheKey = `${item.type}:${item.id}`;
+    const cachedEntry = !NO_CACHE && !REFRESH ? bulkCache[cacheKey] : null;
+    const ttl = cachedEntry?.urls?.length ? HIT_TTL_MS : MISS_TTL_MS;
+    const isFresh = Boolean(cachedEntry && typeof cachedEntry.at === 'number' && (Date.now() - cachedEntry.at < ttl));
+
+    let finalUrls = [];
+    let sourcesLabel = '';
+    if (isFresh) {
+      cacheHits += 1;
+      finalUrls = Array.isArray(cachedEntry.urls) ? cachedEntry.urls.slice(0, MAX_PHOTOS) : [];
+      sourcesLabel = cachedEntry.sources || 'cache';
     } else {
-      const finalUrls = [];
-      for (let i = 0; i < hits.length; i++) {
-        const h = hits[i];
-        if (MIRROR_SUPABASE && !DRY_RUN && h.img?.bytes) {
-          const cdnUrl = await uploadToSupabase(item.id, i, h.img);
-          finalUrls.push(cdnUrl);
-        } else {
-          finalUrls.push(h.img.url || h.url);
+      const hits = await lookupPhotos(item, cache);
+      if (hits.length) {
+        for (let i = 0; i < hits.length; i++) {
+          const h = hits[i];
+          if (MIRROR_SUPABASE && !DRY_RUN && h.img?.bytes) {
+            const cdnUrl = await uploadToSupabase(item.id, i, h.img);
+            finalUrls.push(cdnUrl);
+          } else {
+            finalUrls.push(h.img.url || h.url);
+          }
         }
+        sourcesLabel = hits.map(h => h.source).join('+');
       }
+      if (!NO_CACHE && !(DRY_RUN && MIRROR_SUPABASE)) {
+        bulkCache[cacheKey] = { urls: finalUrls, sources: sourcesLabel, at: Date.now() };
+        dirtyCache = true;
+      }
+      await sleep(DELAY_MS);
+    }
+
+    if (!finalUrls.length) {
+      missed += 1;
+      console.log(`miss  [${item.type}] ${item.name} (${item.town || 'Pangasinan'})${isFresh ? ' [cached]' : ''}`);
+    } else {
       saved += 1;
-      console.log(`ok    [${hits.map(h => h.source).join('+')}] ${item.name} -> ${finalUrls.length} photo(s)`);
+      console.log(`ok    [${sourcesLabel}${isFresh ? ':cached' : ''}] ${item.name} -> ${finalUrls[0]}`);
       if (!DRY_RUN) {
         if (item.type === 'spot') {
           await adminSpots.updateSpot(item.id, { photos: finalUrls });
@@ -272,10 +429,11 @@ async function main() {
         }
       }
     }
-    await sleep(DELAY_MS);
   }
 
+  if (dirtyCache) writeBulkCache(bulkCache);
   await cache.flush().catch(() => {});
+  if (cacheHits) console.log(`Cache hits: ${cacheHits}/${batch.length} (skipped redundant API calls).`);
   console.log(`\nDone. Matched ${saved}/${batch.length}, missed ${missed}.${DRY_RUN ? ' (dry-run: nothing saved)' : ''}`);
 }
 

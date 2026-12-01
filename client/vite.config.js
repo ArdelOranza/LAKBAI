@@ -41,10 +41,24 @@ const pwa = VitePWA({
       navigateFallback: '/index.html',
       navigateFallbackDenylist: [/^\/api\//, /\/LakbAI\.apk$/i],
       globPatterns: ['**/*.{js,css,html,svg,png,jpg,woff2,mjs}'], // includes self-hosted maplibre worker files
-      runtimeCaching: [{
-        urlPattern: /^https:\/\/fonts\.(googleapis|gstatic)\.com\//i,
-        handler: 'CacheFirst', options: { cacheName: 'fonts', expiration: { maxEntries: 30, maxAgeSeconds: 60*60*24*365 } }
-      }]
+      runtimeCaching: [
+        {
+          urlPattern: /^https:\/\/fonts\.(googleapis|gstatic)\.com\//i,
+          handler: 'CacheFirst',
+          options: { cacheName: 'fonts', expiration: { maxEntries: 30, maxAgeSeconds: 60 * 60 * 24 * 365 } },
+        },
+        {
+          // Cache place photos (Supabase Storage, Wikimedia, Google Places/Usercontent)
+          // and Mapbox static-map fallbacks on-device so images aren't re-fetched every open.
+          urlPattern: /^https:\/\/(?:[^/]+\.supabase\.co\/storage\/v1\/object\/public\/|upload\.wikimedia\.org\/|commons\.wikimedia\.org\/|lh3\.googleusercontent\.com\/|places\.googleapis\.com\/|api\.mapbox\.com\/styles\/[^/]+\/static\/)/i,
+          handler: 'CacheFirst',
+          options: {
+            cacheName: 'place-photos',
+            cacheableResponse: { statuses: [0, 200] },
+            expiration: { maxEntries: 300, maxAgeSeconds: 60 * 60 * 24 * 30, purgeOnQuotaError: true },
+          },
+        },
+      ]
     }
   });
 

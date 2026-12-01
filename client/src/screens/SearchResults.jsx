@@ -122,6 +122,15 @@ function primaryCategory(place){
 
 const KINDS = [['All','all'],['Places','places'],['Food','food'],['Events','events']];
 
+/** Turn verbose taxonomy labels ("Resort, Waterpark & Staycation") into a clean 1-word label. */
+function shortCategory(raw){
+  const s = String(raw || '').trim();
+  if (!s) return '';
+  const first = s.split(/[,&/|]/)[0].trim();
+  if (!first) return '';
+  return first.length > 16 ? first.slice(0, 15).trimEnd() + '…' : first;
+}
+
 const PLUS_CODE_RE = /\b[23456789CFGHJMPQRVWX]{4,8}\+[23456789CFGHJMPQRVWX]{0,3}\b/g;
 
 /** Strip raw Plus Codes and messy punctuation so cards show a readable place address. */
@@ -381,7 +390,7 @@ export default function SearchResults({ query, coords, hasFix = true, push, pop,
           const thumb = placeImage(p, mapboxToken());
           const rating = Number(p.rating);
           const locationText = cleanLocation(p);
-          const cat = primaryCategory(p);
+          const cat = shortCategory(primaryCategory(p));
           const fee = compactFee(p.fees);
           return (
             <article
@@ -405,31 +414,31 @@ export default function SearchResults({ query, coords, hasFix = true, push, pop,
                     onError={e => { e.currentTarget.style.display = 'none'; }}
                   />
                 )}
-                <div className="result-thumb-badges">
-                  <div className="result-thumb-left">
-                    {p.source === 'mapbox' && (
-                      <span data-testid="discover-tag" className="result-tag">
-                        <Compass size={10} strokeWidth={2.4}/>Discovered
-                      </span>
-                    )}
-                    {cat && <span className="result-cat">{cat}</span>}
-                  </div>
-                  {rating > 0 && (
-                    <span className="result-rating" aria-label={`Rated ${rating}`}>
-                      <Star size={11} fill="currentColor" strokeWidth={0}/>
-                      {Number.isInteger(rating) ? rating.toFixed(1) : rating}
-                    </span>
-                  )}
-                </div>
+                <div className="result-thumb-shade" aria-hidden="true"/>
+                {p.source === 'mapbox' && (
+                  <span data-testid="discover-tag" className="result-tag">
+                    <Compass size={10} strokeWidth={2.4}/>Discovered
+                  </span>
+                )}
+                {rating > 0 && (
+                  <span className="result-rating" aria-label={`Rated ${rating}`}>
+                    <Star size={11} fill="currentColor" strokeWidth={0}/>
+                    {Number.isInteger(rating) ? rating.toFixed(1) : rating}
+                  </span>
+                )}
               </div>
 
               <div className="result-main">
-                <div className="result-top">
-                  <b className="result-name">{p.name}</b>
-                  {fee && (
-                    <span className={'result-fee' + (fee === 'Free' ? ' is-free' : '')}>{fee}</span>
-                  )}
-                </div>
+                {(cat || fee) && (
+                  <div className="result-kicker-row">
+                    <span className="result-cat">{cat || 'Place'}</span>
+                    {fee && (
+                      <span className={'result-fee' + (fee === 'Free' ? ' is-free' : '')}>{fee}</span>
+                    )}
+                  </div>
+                )}
+
+                <b className="result-name">{p.name}</b>
 
                 <div className="result-meta">
                   <span className="result-addr">
