@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, Search, Mic, Star, MapPin, ChevronRight, Compass, X } from 'lucide-react';
 import { recommend } from '../api.js';
+import { apiUrl } from '../apiBase.js';
+import { fetchCatalogue } from '../catalogue.js';
 import { readLocalPrefs } from '../prefs.js';
 import { sessionGet, sessionSet } from '../sessionCache.js';
 import { filterPlaces, feeLabel } from '../filters.js';
@@ -9,10 +11,13 @@ import { Chip, PhotoPlaceholder } from '../ui.jsx';
 import { placeImage, mapboxToken } from '../staticMap.js';
 import { discoverPlaces } from '../discover.js';
 
-// DYNAMIC search: always live. Session cache is only an offline hint,
-// never an early return. Dataset + Mapbox discovery are always merged,
-// so admin edits and new Mapbox results appear immediately.
+// Instant local + live server search: filter cached catalogue immediately (<5ms),
+// query the fast non-LLM /api/search endpoint (falling back to recommend() only if
+// unavailable), and run Mapbox discovery as a non-blocking background merge.
 const MAX_SESSION_DISCOVERIES = 50;
+const DEBOUNCE_MS = 150;
+const MAX_LOCAL_RESULTS = 24;
+
 // Mapbox finds persist for the session so the live map (MapTab) can add their pins.
 function rememberDiscoveries(found){
   const raw = sessionGet('lakbai.discovered');
@@ -46,6 +51,75 @@ function dedupePlaces(a, b){
   return out;
 }
 
+function filterCatalogueLocal(catalogue, query, coords, hasValidCoords){
+  if (!Array.isArray(catalogue) || !catalogue.length) return [];
+  const qNorm = normName(query);
+  if (!qNorm) return [];
+  const tokens = qNorm.split(' ').filter(Boolean);
+  if (!tokens.length) return [];
+
+  const scored = [];
+  for (const p of catalogue){
+    if (!p) continue;
+    const nameN = normName(p.name);
+    const townN = normName(p.town || p.hint || '');
+    const addrN = normName(p.address || '');
+    const catsN = normName([
+      ...(Array.isArray(p.categories) ? p.categories : []),
+      ...(Array.isArray(p.tags) ? p.tags : []),
+    ].join(' '));
+    const descN = normName(p.description || p.blurb || '');
+    const hay = `${nameN} ${townN} ${addrN} ${catsN} ${descN}`;
+
+    let matched = true;
+    for (const t of tokens){
+      if (!hay.includes(t)) { matched = false; break; }
+    }
+    if (!matched) continue;
+
+    let score = 1;
+    if (nameN === qNorm) score = 100;
+    else if (nameN.startsWith(qNorm)) score = 70;
+    else if (nameN.includes(qNorm)) score = 50;
+    else if (catsN.includes(qNorm) || townN.includes(qNorm)) score = 30;
+    else if (tokens.every(t => nameN.includes(t))) score = 40;
+
+    const distKm = hasValidCoords && Number.isFinite(Number(p.lng)) && Number.isFinite(Number(p.lat))
+      ? haversineKm(coords.lng, coords.lat, Number(p.lng), Number(p.lat))
+      : Infinity;
+    scored.push({ p, score, distKm, rating: Number(p.rating) || 0 });
+  }
+
+  scored.sort((a, b) => (b.score - a.score) || (a.distKm - b.distKm) || (b.rating - a.rating));
+  return scored.slice(0, MAX_LOCAL_RESULTS).map(s => s.p);
+}
+
+async function fastServerSearch(q, proximity, prefs, signal){
+  const params = new URLSearchParams({ q });
+  if (proximity) params.set('proximity', proximity);
+  try {
+    const res = await fetch(apiUrl('/api/search?' + params), { signal });
+    if (res && res.ok) {
+      const data = await res.json().catch(() => null);
+      if (Array.isArray(data?.places)) return data.places;
+    }
+  } catch (e) {
+    if (e?.name === 'AbortError' || signal?.aborted) throw e;
+  }
+  const rec = await recommend(q, proximity, prefs, signal);
+  return Array.isArray(rec?.places) ? rec.places : [];
+}
+
+function primaryCategory(place){
+  const cats = Array.isArray(place?.categories) ? place.categories : [];
+  for (const c of cats){
+    const s = String(c || '').trim();
+    if (!s) continue;
+    return s === s.toLowerCase() ? s[0].toUpperCase() + s.slice(1) : s;
+  }
+  return '';
+}
+
 const KINDS = [['All','all'],['Places','places'],['Food','food'],['Events','events']];
 
 export default function SearchResults({ query, coords, hasFix = true, push, pop, showToast, user }){
@@ -57,10 +131,22 @@ export default function SearchResults({ query, coords, hasFix = true, push, pop,
   const [retrySeq, setRetrySeq] = useState(0);
   const [listening, setListening] = useState(false);
   const recogRef = useRef(null);
+  const catalogueRef = useRef([]);
   const hasValidCoords = Boolean(coords && Number.isFinite(Number(coords.lng)) && Number.isFinite(Number(coords.lat)));
   const coordsBucket = hasValidCoords ? `${Number(coords.lng).toFixed(3)},${Number(coords.lat).toFixed(3)}` : 'none';
   // Dynamic: search as you type (debounced), not just on Enter.
   const [debouncedText, setDebouncedText] = useState(query || '');
+
+  // Preload catalogue once into memory so subsequent keystrokes filter in <5ms.
+  useEffect(() => {
+    let alive = true;
+    fetchCatalogue()
+      .then(list => {
+        if (alive && Array.isArray(list)) catalogueRef.current = list;
+      })
+      .catch(() => {});
+    return () => { alive = false; };
+  }, []);
 
   useEffect(() => {
     setText(query || '');
@@ -76,7 +162,7 @@ export default function SearchResults({ query, coords, hasFix = true, push, pop,
   }, []);
 
   useEffect(() => {
-    const id = setTimeout(() => setDebouncedText(text), 300);
+    const id = setTimeout(() => setDebouncedText(text), DEBOUNCE_MS);
     return () => clearTimeout(id);
   }, [text]);
 
@@ -92,19 +178,26 @@ export default function SearchResults({ query, coords, hasFix = true, push, pop,
     const key = 'lakbai.rec:' + q + '|' + coordsBucket;
     const controller = new AbortController();
     const prox = hasValidCoords ? proximityOf(coords, hasFix) : '';
+    const localPlaces = filterCatalogueLocal(catalogueRef.current, q, coords, hasValidCoords);
     let dsPlaces = [];
     let discPlaces = [];
     let recDone = false;
     let discDone = false;
     let recErr = '';
 
-    setResults([]);
     setSearchError('');
-    setBusy(true);
+    if (localPlaces.length > 0) {
+      setResults(localPlaces);
+      setBusy(false);
+    } else {
+      setResults([]);
+      setBusy(true);
+    }
 
     const commit = () => {
       if (!alive) return [];
-      const ps = dedupePlaces(dsPlaces, discPlaces);
+      const mergedPrimary = dedupePlaces(dsPlaces, localPlaces);
+      const ps = dedupePlaces(mergedPrimary, discPlaces);
       setResults(ps);
       sessionSet(key, ps);
       return ps;
@@ -113,20 +206,18 @@ export default function SearchResults({ query, coords, hasFix = true, push, pop,
     const settle = () => {
       if (!alive) return;
       const ps = commit();
-      if (recDone && (ps.length > 0 || discDone)) {
+      if (localPlaces.length > 0 || (recDone && (ps.length > 0 || discDone))) {
         if (!ps.length && recErr) setSearchError(recErr);
         else setSearchError('');
         setBusy(false);
       }
     };
 
-    // Always fresh: dataset + Mapbox in parallel. Render recommend() as soon as
-    // it settles with results, or wait for discoverPlaces() before clearing busy
-    // when empty so there is no premature "Nothing found" flash.
-    recommend(q, prox, readLocalPrefs(user), controller.signal)
-      .then(res => {
+    // Fast non-LLM /api/search (with fallback to recommend() only if unavailable).
+    fastServerSearch(q, prox, readLocalPrefs(user), controller.signal)
+      .then(found => {
         if (!alive) return;
-        dsPlaces = Array.isArray(res?.places) ? res.places : [];
+        dsPlaces = Array.isArray(found) ? found : [];
       })
       .catch(e => {
         if (!alive || e?.name === 'AbortError' || controller.signal.aborted) return;
@@ -138,6 +229,7 @@ export default function SearchResults({ query, coords, hasFix = true, push, pop,
         settle();
       });
 
+    // Non-blocking background enhancement via Mapbox discovery.
     discoverPlaces(q, prox, { signal: controller.signal })
       .then(found => {
         if (!alive) return;
@@ -147,7 +239,7 @@ export default function SearchResults({ query, coords, hasFix = true, push, pop,
       .catch(() => {})
       .finally(() => {
         discDone = true;
-        if (recDone) settle();
+        if (recDone || localPlaces.length > 0) settle();
       });
 
     return () => {
@@ -255,6 +347,10 @@ export default function SearchResults({ query, coords, hasFix = true, push, pop,
         {shown.map(p => {
           const dist = (hasFix && hasValidCoords) ? formatDistance(haversineKm(coords.lng, coords.lat, p.lng, p.lat)) : '';
           const thumb = placeImage(p, mapboxToken());
+          const rating = Number(p.rating);
+          const locationText = p.address || (p.town ? p.town + ', Pangasinan' : (p.hint ? p.hint + ', Pangasinan' : 'Pangasinan'));
+          const cat = primaryCategory(p);
+          const fee = p.fees != null ? feeLabel(p.fees) : '';
           return (
             <article
               key={p.id}
@@ -272,32 +368,50 @@ export default function SearchResults({ query, coords, hasFix = true, push, pop,
                     src={thumb}
                     alt={p.name}
                     loading="lazy"
+                    referrerPolicy="no-referrer"
                     onError={e => { e.currentTarget.style.display = 'none'; }}
-                    style={{ position:'absolute', inset:0, width:'100%', height:'100%', objectFit:'cover' }}
                   />
-                )}
-                {Number(p.rating) > 0 && (
-                  <span className="result-rating">
-                    <Star size={10} fill="currentColor" strokeWidth={0}/> {p.rating}
-                  </span>
                 )}
               </div>
 
               <div className="result-main">
-                {p.source === 'mapbox' && (
-                  <span data-testid="discover-tag" className="result-tag"><Compass size={10} strokeWidth={2.6}/>Discovered</span>
-                )}
-                {p.fees != null && <span className="result-fee">{feeLabel(p.fees)}</span>}
-                <b className="result-name">{p.name}</b>
-                <p className="result-addr">{p.address || (p.hint ? p.hint + ', Pangasinan' : 'Pangasinan')}</p>
-                {dist && (
-                  <p className="result-dist">
-                    <MapPin size={12}/> {dist} away
-                  </p>
-                )}
-              </div>
+                <div className="result-top">
+                  <b className="result-name">{p.name}</b>
+                  {rating > 0 && (
+                    <span className="result-rating" aria-label={`Rated ${rating}`}>
+                      <Star size={11} fill="currentColor" strokeWidth={0}/>
+                      {Number.isInteger(rating) ? rating.toFixed(1) : rating}
+                    </span>
+                  )}
+                </div>
 
-              <span className="result-go"><ChevronRight size={16}/></span>
+                <div className="result-meta">
+                  <span className="result-addr">{locationText}</span>
+                  {dist && (
+                    <>
+                      <span className="result-dot" aria-hidden="true">·</span>
+                      <span className="result-dist">
+                        <MapPin size={11} strokeWidth={2.2}/>{dist}
+                      </span>
+                    </>
+                  )}
+                </div>
+
+                <div className="result-foot">
+                  <div className="result-pills">
+                    {p.source === 'mapbox' && (
+                      <span data-testid="discover-tag" className="result-tag">
+                        <Compass size={10} strokeWidth={2.5}/>Discovered
+                      </span>
+                    )}
+                    {cat && <span className="result-cat">{cat}</span>}
+                    {fee && (
+                      <span className={'result-fee' + (fee === 'Free' ? ' is-free' : '')}>{fee}</span>
+                    )}
+                  </div>
+                  <span className="result-go" aria-hidden="true"><ChevronRight size={16}/></span>
+                </div>
+              </div>
             </article>
           );
         })}

@@ -55,6 +55,19 @@ test('the catalogue payload stays lean — full review lists do not ride along',
   assert.equal(row.phone, undefined);
 });
 
+test('the real catalogue has one Tondaligan Beach pin, at the beach itself', async () => {
+  const places = await require('../catalogue.js').fullCatalogue();
+  const beach = places.filter(p => /^Tondaligan Beach\b/i.test(p.name));
+  assert.equal(beach.length, 1, 'no duplicate curated + dataset Tondaligan pin');
+  const p = beach[0];
+  assert.equal(p.id, 'pangasinan-033');
+  assert.equal(p.town, 'Dagupan City');
+  // Bonuan Gueset shoreline (~16.084, 120.347), not the inland curated point.
+  assert.ok(Math.abs(p.lat - 16.0863) < 0.01, 'lat on the Dagupan coast');
+  assert.ok(Math.abs(p.lng - 120.3504) < 0.01, 'lng on the Dagupan coast');
+  assert.ok(!places.some(x => x.id === 'tondaligan-beach-dagupan-city'), 'curated duplicate removed');
+});
+
 test('GET /api/catalogue serves one union with a point on every place', async () => {
   const app = require('../index.js');
   const server = app.listen(0);

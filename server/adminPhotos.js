@@ -1,8 +1,9 @@
-// Admin-managed photo overlay for the read-only restaurant dataset.
+// Admin-managed photo overlay for read-only dataset entries (restaurants,
+// tourist spots, stays, etc.).
 //
-// The 78 restaurant rows come from server/data/places.json and are never
-// rewritten by the admin app. Photos an editor adds live here, keyed by the
-// restaurant's stable dataset id, and dataset.js layers them on at read time.
+// Dataset rows come from server/data/*.json and are never rewritten by the
+// admin app. Photos an editor adds live here, keyed by the place's stable
+// dataset id, and dataset.js layers them on at read time.
 // File layout: { places: { [id]: { photos: [url, ...] } } }
 const path = require('path');
 const { createJsonStore } = require('./jsonStore.js');
@@ -31,10 +32,28 @@ function normalizeDoc(raw){
 // Supabase in production, JSON file locally. See jsonStore.js.
 const store = createJsonStore({
   name: 'admin-photos',
-  file: dataFile(),
+  file: dataFile,
   defaults: () => ({ places: {} }),
   normalize: normalizeDoc,
 });
+
+let _version = 0;
+const listeners = new Set();
+
+function version(){ return _version; }
+
+function onChange(fn){
+  if (typeof fn !== 'function') return () => {};
+  listeners.add(fn);
+  return () => { listeners.delete(fn); };
+}
+
+function notifyChange(event){
+  _version += 1;
+  for (const fn of listeners){
+    try { fn({ version: _version, ...event }); } catch { /* listener error must not break save */ }
+  }
+}
 
 function readDoc(){ return store.read(); }
 function writeDoc(doc){ return store.write(doc); }
@@ -66,13 +85,20 @@ function photosFor(id){
 }
 
 async function setPhotos(id, list){
+  const key = String(id == null ? '' : id).trim();
+  if (!key) {
+    const e = new Error('place id is required');
+    e.status = 400;
+    throw e;
+  }
   const photos = cleanPhotos(list);
   await ready();
   const doc = readDoc();
-  if (photos.length) doc.places[String(id)] = { photos };
-  else delete doc.places[String(id)];
+  if (photos.length) doc.places[key] = { photos };
+  else delete doc.places[key];
   await writeDoc(doc);
-  return { id: String(id), photos };
+  notifyChange({ type: 'setPhotos', id: key, photos });
+  return { id: key, photos };
 }
 
-module.exports = { allPhotos, photosFor, setPhotos, cleanPhotos, ready, _file: dataFile };
+module.exports = { allPhotos, photosFor, setPhotos, cleanPhotos, ready, version, onChange, _file: dataFile };

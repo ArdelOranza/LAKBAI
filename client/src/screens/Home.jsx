@@ -4,6 +4,7 @@ import {
   ArrowRight, Plus, Star,
 } from 'lucide-react';
 import { recommend } from '../api.js';
+import { fetchCatalogue } from '../catalogue.js';
 import { reverseGeocode } from '../geocode.js';
 import { FALLBACK_CENTER } from '../App.jsx';
 import { readLocalPrefs } from '../prefs.js';
@@ -34,6 +35,48 @@ const QUICK = [
 // The home feed is an AI call. It is cached per account AND per place: the same
 // town reuses it, a new location drops it so the row can never show another
 // town's picks.
+const normKey = v => String(v || '').trim().toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+
+function findCatalogueMatch(place, list){
+  if (!place || !Array.isArray(list) || !list.length) return null;
+  if (place.id != null && place.id !== '') {
+    const byId = list.find(c => c && c.id === place.id);
+    if (byId) return byId;
+  }
+  const name = normKey(place.name);
+  if (!name) return null;
+  const town = normKey(place.town);
+  if (town) {
+    const byNameTown = list.find(c => c && normKey(c.name) === name && normKey(c.town) === town);
+    if (byNameTown) return byNameTown;
+  }
+  return list.find(c => c && normKey(c.name) === name && (!town || !normKey(c.town))) || null;
+}
+
+function overlayCataloguePhoto(place, list){
+  const match = findCatalogueMatch(place, list);
+  if (!match) return place;
+  const freshPhotos = Array.isArray(match.photos) ? match.photos.filter(u => typeof u === 'string' && u.trim()) : [];
+  const freshPhoto = typeof match.photo === 'string' && match.photo.trim() ? match.photo.trim() : (freshPhotos[0] || null);
+  if (!freshPhoto && !freshPhotos.length) return place;
+  const nextPhotos = freshPhotos.length ? freshPhotos : [freshPhoto];
+  const samePhotos = Array.isArray(place.photos)
+    && place.photos.length === nextPhotos.length
+    && place.photos.every((u, i) => u === nextPhotos[i]);
+  const nextSource = match.photoSource !== undefined ? match.photoSource : place.photoSource;
+  const nextPage = match.photoPage !== undefined ? match.photoPage : place.photoPage;
+  if (place.photo === freshPhoto && samePhotos && place.photoSource === nextSource && place.photoPage === nextPage) {
+    return place;
+  }
+  return {
+    ...place,
+    photo: freshPhoto,
+    photos: nextPhotos,
+    photoSource: nextSource,
+    photoPage: nextPage,
+  };
+}
+
 function localFeed(user, coords, prefs, hasRealFix){
   // Before the first GPS fix, location is unknown, so trust the account's last
   // feed rather than compare it with the province centre.
@@ -54,6 +97,8 @@ export default function Home({ coords, hasFix, push, showToast, setTab, user }){
   // never empty when no recommendation happens to carry a festival string.
   const [upcoming] = useState(() => upcomingFestivals(FESTIVALS, new Date())[0] || null);
   const [listening, setListening] = useState(false);
+  const [catalogue, setCatalogue] = useState(null);
+  const [brokenImgs, setBrokenImgs] = useState({});
   // Last resolved label + the fix it belongs to. Keeping these out of state is
   // what stops the location line blinking back to "Pangasinan" on every GPS tick.
   const placeRef = useRef({ key: '', label: '' });
@@ -66,6 +111,16 @@ export default function Home({ coords, hasFix, push, showToast, setTab, user }){
 
   useEffect(() => () => {
     try { recogRef.current?.stop(); } catch { /* ignore */ }
+  }, []);
+
+  // Overlay fresh admin-updated photos from the live catalogue onto cached recs
+  // so Home paints instantly from localStorage while still showing new photos.
+  useEffect(() => {
+    let alive = true;
+    fetchCatalogue()
+      .then(list => { if (alive && Array.isArray(list) && list.length) setCatalogue(list); })
+      .catch(() => {});
+    return () => { alive = false; };
   }, []);
 
   useEffect(() => { // reverse geocode; never blank the label mid-lookup
@@ -157,15 +212,17 @@ export default function Home({ coords, hasFix, push, showToast, setTab, user }){
     if (res.error) showToast(user ? res.error : 'Sign in to save', 'error');
     else showToast('Added to Saved', 'ok');
   }
+  const displayRecs = catalogue ? recs.map(p => overlayCataloguePhoto(p, catalogue)) : recs;
+  const displayEvent = event && catalogue ? overlayCataloguePhoto(event, catalogue) : event;
   // AI recommendation wins; the curated next festival is the fallback.
-  const feature = event || (upcoming ? { ...upcoming, categories:['Festival','Cultural'] } : null);
-  const featureKicker = event ? dateRange(event.festival) : (bannerDate(upcoming) || (upcoming && upcoming.dateLabel) || '');
-  const featureMeta = event ? (event.hint || event.address) : (upcoming && upcoming.town) || '';
-  const featurePhoto = event
-    ? event.photo
+  const feature = displayEvent || (upcoming ? { ...upcoming, categories:['Festival','Cultural'] } : null);
+  const featureKicker = displayEvent ? dateRange(displayEvent.festival) : (bannerDate(upcoming) || (upcoming && upcoming.dateLabel) || '');
+  const featureMeta = displayEvent ? (displayEvent.hint || displayEvent.address) : (upcoming && upcoming.town) || '';
+  const featurePhoto = displayEvent
+    ? (displayEvent.photo || (displayEvent.photos && displayEvent.photos[0]) || null)
     : ((upcoming && upcoming.photos) || []).find(u => !/seal\.png|Banner_Capitol/i.test(u)) || null;
-  const eventFeeText = event && event.fees != null
-    ? (feeLabel(event.fees) === 'Free' ? 'Free Admission' : feeLabel(event.fees))
+  const eventFeeText = displayEvent && displayEvent.fees != null
+    ? (feeLabel(displayEvent.fees) === 'Free' ? 'Free Admission' : feeLabel(displayEvent.fees))
     : '';
   return (
     <main className="screen" style={{ flex:1, overflowY:'auto' }}>
@@ -213,12 +270,13 @@ export default function Home({ coords, hasFix, push, showToast, setTab, user }){
           <article className="event-hero" data-testid="event-banner" onClick={() => push({ name:'detail', place:feature })} role="button" tabIndex={0} onKeyDown={e => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); push({ name:'detail', place:feature }); } }}>
             <div className="event-hero-photo">
               <PhotoPlaceholder size={30}/>
-              {featurePhoto && (
+              {featurePhoto && !brokenImgs[featurePhoto] && (
                 <img
                   src={featurePhoto}
                   alt={feature.name}
                   loading="lazy"
-                  onError={e => { e.currentTarget.style.display='none'; }}
+                  referrerPolicy="no-referrer"
+                  onError={() => setBrokenImgs(prev => (prev[featurePhoto] ? prev : { ...prev, [featurePhoto]: true }))}
                   style={{ position:'absolute', inset:0, width:'100%', height:'100%', objectFit:'cover' }}
                 />
               )}
@@ -250,17 +308,18 @@ export default function Home({ coords, hasFix, push, showToast, setTab, user }){
         </div>
 
         <div data-testid="recs" ref={recsRef} className="rec-carousel" style={{ display:'flex', gap:12, overflowX:'auto', paddingBottom:8, scrollbarWidth:'none' }}>
-          {recs.map(p => { const cardImg = placeImage(p, mapboxToken()); return (
+          {displayRecs.map(p => { const cardImg = placeImage(p, mapboxToken()); return (
             <article key={p.id} style={{ flex:'0 0 220px', borderRadius:18, background:'#fff', border:'1px solid #EDF1F7', overflow:'hidden', cursor:'pointer', boxShadow:'0 10px 24px -20px rgba(15,23,42,.55)' }} onClick={() => push({ name:'detail', place:p })} role="button" tabIndex={0} onKeyDown={e => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); push({ name:'detail', place:p }); } }}>
               <div style={{ position:'relative', height:130 }}>
                 <PhotoPlaceholder size={26}/>
-                {cardImg && (
+                {cardImg && !brokenImgs[cardImg] && (
                   <img
                     src={cardImg}
                     alt={p.name}
                     loading="lazy"
                     draggable={false}
-                    onError={e => { e.currentTarget.style.display='none'; }}
+                    referrerPolicy="no-referrer"
+                    onError={() => setBrokenImgs(prev => (prev[cardImg] ? prev : { ...prev, [cardImg]: true }))}
                     style={{ position:'absolute', inset:0, width:'100%', height:'100%', objectFit:'cover' }}
                   />
                 )}

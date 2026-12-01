@@ -2,10 +2,10 @@ import { apiUrl } from './apiBase.js';
 import { fetchSpots } from './spots.js';
 import { fetchCatalogue } from './catalogue.js';
 
-/** The http(s) photo urls a place list carries (admin photos ride on `photo`). */
+/** The http(s) photo urls a place list carries (admin photos ride on `photo` or `photos[0]`). */
 export function photoUrls(spots){
   return (Array.isArray(spots) ? spots : [])
-    .map(s => s && s.photo)
+    .map(s => s && (s.photo || (Array.isArray(s.photos) ? s.photos[0] : null)))
     .filter(u => typeof u === 'string' && /^https?:\/\//i.test(u));
 }
 

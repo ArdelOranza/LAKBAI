@@ -57,12 +57,14 @@ function PinMark({ photo, bubble }){
         <span className="pin-core"/>
         {photo && (
           <img
+            key={photo}
             className="pin-photo"
             src={photo}
             alt=""
             loading="lazy"
             decoding="async"
             referrerPolicy="no-referrer"
+            onLoad={e => { e.currentTarget.style.display = ''; }}
             onError={e => { e.currentTarget.style.display = 'none'; }}
           />
         )}
@@ -78,12 +80,14 @@ function PinMark({ photo, bubble }){
         <span className="pin-core"/>
         {photo && (
           <img
+            key={photo}
             className="pin-photo"
             src={photo}
             alt=""
             loading="lazy"
             decoding="async"
             referrerPolicy="no-referrer"
+            onLoad={e => { e.currentTarget.style.display = ''; }}
             onError={e => { e.currentTarget.style.display = 'none'; }}
           />
         )}
@@ -171,6 +175,9 @@ export default function MapTab({ coords, push, showToast, user, setTab, openDire
   const distanceRowRef = useRef(null);
   const declutterTimer = useRef(0);
   const hadSelectedRef = useRef(false);
+  const lastFollowedRef = useRef(null);
+  const boundMapRef = useRef(null);
+  const unbindMapRef = useRef(null);
 
   function markDetail(on){
     if (detailedRef.current === on) return;
@@ -184,7 +191,26 @@ export default function MapTab({ coords, push, showToast, user, setTab, openDire
     declutterTimer.current = setTimeout(() => declutterPins(shellRef.current), 90);
   }
 
+  function bindMapEvents(){
+    const map = mapRef.current;
+    if (!map || map === boundMapRef.current || typeof map.on !== 'function') return;
+    unbindMapRef.current?.();
+    boundMapRef.current = map;
+    const onMoveEnd = () => scheduleDeclutter();
+    const onDragStart = () => setFollowing(false);
+    const onZoomStart = (e) => { if (e?.originalEvent) setFollowing(false); };
+    map.on('moveend', onMoveEnd);
+    map.on('dragstart', onDragStart);
+    map.on('zoomstart', onZoomStart);
+    unbindMapRef.current = () => {
+      map.off?.('moveend', onMoveEnd);
+      map.off?.('dragstart', onDragStart);
+      map.off?.('zoomstart', onZoomStart);
+    };
+  }
+
   function onViewChange(v){
+    bindMapEvents();
     viewRef.current = v;
     const detail = v.zoom >= PIN_DETAIL_ZOOM;
     if (detail !== detailedRef.current) markDetail(detail);
@@ -192,25 +218,37 @@ export default function MapTab({ coords, push, showToast, user, setTab, openDire
   }
 
   function moveTo(center, zoom){
+    bindMapEvents();
+    const next = { ...viewRef.current, center, ...(zoom != null ? { zoom } : {}) };
+    viewRef.current = next;
     const map = mapRef.current;
     if (map && typeof map.easeTo === 'function'){
+      if (typeof map.once === 'function') {
+        map.once('moveend', scheduleDeclutter);
+      }
       map.easeTo({ center, ...(zoom != null ? { zoom } : {}), duration: 560, easing: easeOut });
       return;
     }
-    const next = { ...viewRef.current, center, ...(zoom != null ? { zoom } : {}) };
-    viewRef.current = next;
+    if (zoom != null) markDetail(zoom >= PIN_DETAIL_ZOOM);
     setViewport(next);
+    scheduleDeclutter();
   }
 
   function pickRadius(km){
     setRadius(km);
-    const zoom = km == null ? ALL_ZOOM : RADIUS_ZOOM[km];
-    moveTo(viewRef.current.center, zoom);
+    if (km == null) {
+      setFollowing(false);
+      moveTo([FALLBACK_CENTER.lng, FALLBACK_CENTER.lat], ALL_ZOOM);
+      return;
+    }
+    const target = hasFix ? [coords.lng, coords.lat] : viewRef.current.center;
+    moveTo(target, RADIUS_ZOOM[km]);
   }
 
   // Google-Maps behaviour: tapping a pin eases the map so the pin sits above
   // the bottom sheet instead of behind it. No zoom jump — only the padding.
   function selectSpot(spot){
+    setFollowing(false);
     setSelectedSpot(spot);
     const map = mapRef.current;
     if (!map || typeof map.easeTo !== 'function') return;
@@ -231,17 +269,25 @@ export default function MapTab({ coords, push, showToast, user, setTab, openDire
     }
   }, [selectedSpot]);
 
-  // First real GPS fix re-centres. Later fixes only move the view when the
-  // user is in "following" mode (tapped Locate) — otherwise the map feels
-  // drunk on every GPS jitter step.
+  // First real GPS fix re-centres unless the traveler already chose the whole
+  // province ("All Pangasinan"). Later fixes only move the view when the user
+  // is in "following" mode (tapped Locate) — otherwise the map feels drunk on
+  // every GPS jitter step.
   useEffect(() => {
     if (!hasFix || centeredOnFix) return;
-    moveTo([coords.lng, coords.lat], viewRef.current.zoom);
     setCenteredOnFix(true);
-  }, [hasFix, centeredOnFix, coords?.lng, coords?.lat]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => {
-    if (!hasFix || !following) return;
+    if (radius == null) return;
     moveTo([coords.lng, coords.lat], viewRef.current.zoom);
+  }, [hasFix, centeredOnFix, coords?.lng, coords?.lat, radius]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (!hasFix || !following) {
+      lastFollowedRef.current = null;
+      return;
+    }
+    const key = `${coords.lng},${coords.lat}`;
+    if (lastFollowedRef.current === key) return;
+    lastFollowedRef.current = key;
+    moveTo([coords.lng, coords.lat]);
   }, [coords?.lng, coords?.lat, hasFix, following]); // eslint-disable-line react-hooks/exhaustive-deps
 
   function locateMe(){
@@ -249,10 +295,12 @@ export default function MapTab({ coords, push, showToast, user, setTab, openDire
     if (!hasFix){
       if (asked === false) { showToast('Location is unavailable on this device', 'error'); return; }
       // Wait for the fresh fix, then the first-fix effect centres the map.
+      lastFollowedRef.current = null;
       setFollowing(true);
       showToast('Finding your location…');
       return;
     }
+    lastFollowedRef.current = `${coords.lng},${coords.lat}`;
     moveTo([coords.lng, coords.lat], 14);
     setCenteredOnFix(true);
     setFollowing(true);
@@ -266,20 +314,36 @@ export default function MapTab({ coords, push, showToast, user, setTab, openDire
     return () => offs.forEach(off => off());
   }, []);
 
-  useEffect(() => () => clearTimeout(declutterTimer.current), []);
+  useEffect(() => () => {
+    clearTimeout(declutterTimer.current);
+    unbindMapRef.current?.();
+  }, []);
 
   // Any render that changes pins re-runs the declutter; the work itself is
   // debounced and only touches classes, never React state.
-  useEffect(() => { scheduleDeclutter(); });
+  useEffect(() => {
+    bindMapEvents();
+    scheduleDeclutter();
+  });
 
   useEffect(() => {
     let alive = true;
-    setBusy(true);
-    fetchCatalogue()
-      .then(list => { if (alive) setPlaces(list || []); })
-      .catch(e => { if (alive) showToast('Offline — places load when the app has been opened online once', 'error', e.message); })
-      .finally(() => { if (alive) setBusy(false); });
-    return () => { alive = false; };
+    const load = (showSpinner) => {
+      if (showSpinner) setBusy(true);
+      fetchCatalogue()
+        .then(list => { if (alive) setPlaces(list || []); })
+        .catch(e => { if (alive && showSpinner) showToast('Offline — places load when the app has been opened online once', 'error', e.message); })
+        .finally(() => { if (alive && showSpinner) setBusy(false); });
+    };
+    load(true);
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') load(false);
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      alive = false;
+      document.removeEventListener('visibilitychange', onVisible);
+    };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // A filter or radius change closes a popup that no longer belongs to the

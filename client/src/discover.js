@@ -39,10 +39,11 @@ export async function discoverPlaces(q, proximity, fetchImpl, opts){
   if (!query) return [];
   const options = (fetchImpl && typeof fetchImpl === 'object') ? fetchImpl : (opts || {});
   const doFetch = typeof fetchImpl === 'function' ? fetchImpl : ((...a) => fetch(...a));
-  const { signal, timeoutMs = 8000 } = options;
+  const { signal, timeoutMs = 4000, photos } = options;
 
   const params = new URLSearchParams({ q: query });
   if (proximity) params.set('proximity', proximity);
+  if (photos === false) params.set('photos', '0');
 
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(new Error('Discovery timed out')), timeoutMs);

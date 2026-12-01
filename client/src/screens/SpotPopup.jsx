@@ -42,7 +42,10 @@ export default function SpotPopup({ spot, coords, pop, push, showToast, user, se
   const dragYRef = useRef(0);
   const pointerClosed = useRef(false);
   const trackRef = useRef(null);
-  const photos = (spot.photos && spot.photos.length) ? spot.photos : null;
+  const rawPhotos = Array.isArray(spot.photos) ? spot.photos.filter(u => typeof u === 'string' && u.trim()) : [];
+  const barePhoto = typeof spot.photo === 'string' && spot.photo.trim() && !/\/wiki\/File:/i.test(spot.photo) ? spot.photo.trim() : null;
+  const mergedPhotos = barePhoto && !rawPhotos.includes(barePhoto) ? [barePhoto, ...rawPhotos] : rawPhotos;
+  const photos = mergedPhotos.length ? mergedPhotos : null;
   // U14-A: located spot with no photos gallery still shows a real image — the
   // Wikimedia photo when one exists, otherwise its static map — never icons.
   const gallery = photos || (() => {
@@ -175,14 +178,14 @@ export default function SpotPopup({ spot, coords, pop, push, showToast, user, se
           <div ref={trackRef} onScroll={e => { const i = Math.round(e.currentTarget.scrollLeft / Math.max(1, e.currentTarget.clientWidth)); if (i !== slide) setSlide(i); }} style={{ display:'flex', overflowX:'auto', scrollSnapType:'x mandatory', height:150, scrollbarWidth:'none' }}>
             {(gallery || [0]).map((src, i) => (
               <div key={i} style={{ flex:'0 0 100%', scrollSnapAlign:'center', position:'relative' }}>
-                {gallery && !broken[i]
+                {gallery && !broken[src]
                   ? (
                     <img
                       src={src}
                       alt={spot.name}
                       loading="lazy"
                       referrerPolicy="no-referrer"
-                      onError={() => setBroken(prev => (prev[i] ? prev : { ...prev, [i]: true }))}
+                      onError={() => setBroken(prev => (prev[src] ? prev : { ...prev, [src]: true }))}
                       style={{ width:'100%', height:'100%', objectFit:'cover' }}
                     />
                   )
