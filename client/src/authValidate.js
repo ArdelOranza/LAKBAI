@@ -13,7 +13,7 @@ export function validateLogin({ email, password }){
   return { ok: true };
 }
 // Supabase refuses the login until the signup email is confirmed. The message
-// wording varies ("Email not confirmed" / "email_not_confirmed"), so match both.
+// wording varies ("Email not confirmed" / "email_not_confirmed" / "Confirm your email"), so match all.
 export function needsEmailConfirmation(message){
-  return /email[_ ]?not[_ ]?confirmed|not confirmed/i.test(String(message || ''));
+  return /email[_ ]?not[_ ]?confirmed|not confirmed|confirm your email/i.test(String(message || ''));
 }

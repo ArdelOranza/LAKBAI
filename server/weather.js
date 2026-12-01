@@ -6,6 +6,8 @@
 // providers see a single caller per location.
 const MET_USER_AGENT = 'LakbAI/1.0 (https://lakbai-app.onrender.com)';
 
+const toNum = v => (v === null || v === undefined || v === '' ? NaN : Number(v));
+
 const WMO_LABELS = new Map([
   [0, 'Clear'], [1, 'Mostly clear'], [2, 'Partly cloudy'], [3, 'Cloudy'],
   [45, 'Fog'], [48, 'Fog'],
@@ -34,14 +36,16 @@ function metCondition(code){
 }
 
 async function fromMetNo(lng, lat, doFetch){
+  const rLat = Number(lat).toFixed(4);
+  const rLng = Number(lng).toFixed(4);
   const r = await doFetch(
-    `https://api.met.no/weatherapi/locationforecast/2.0/compact?lat=${lat}&lon=${lng}`,
+    `https://api.met.no/weatherapi/locationforecast/2.0/compact?lat=${rLat}&lon=${rLng}`,
     { headers: { 'User-Agent': MET_USER_AGENT, Accept: 'application/json' }, signal: AbortSignal.timeout(10000) },
   );
   if (!r.ok) { const e = new Error('Met.no error ' + r.status); e.status = r.status || 502; throw e; }
   const data = await r.json();
   const first = data?.properties?.timeseries?.[0];
-  const temp = Number(first?.data?.instant?.details?.air_temperature);
+  const temp = toNum(first?.data?.instant?.details?.air_temperature);
   // A payload with no reading is an upstream failure, not "0°C".
   if (!Number.isFinite(temp)) { const e = new Error('Met.no returned no temperature'); e.status = 502; throw e; }
   const symbol = first?.data?.next_1_hours?.summary?.symbol_code
@@ -54,9 +58,11 @@ async function fromOpenMeteo(lng, lat, doFetch){
   if (!r.ok) { const e = new Error('Open-Meteo error ' + r.status); e.status = r.status || 502; throw e; }
   const data = await r.json();
   const cur = data.current || {};
-  const temp = Number(cur.temperature_2m);
+  const temp = toNum(cur.temperature_2m);
   if (!Number.isFinite(temp)) { const e = new Error('Open-Meteo returned no temperature'); e.status = 502; throw e; }
-  return { tempC: Math.round(temp), condition: WMO_LABELS.get(Number(cur.weather_code)) || 'Clear' };
+  const code = toNum(cur.weather_code);
+  const condition = Number.isFinite(code) ? (WMO_LABELS.get(code) || 'Clear') : 'Clear';
+  return { tempC: Math.round(temp), condition };
 }
 
 async function getWeather(lng, lat, deps = {}){

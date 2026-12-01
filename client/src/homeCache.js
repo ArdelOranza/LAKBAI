@@ -55,6 +55,7 @@ export function isStale(entry, coords, now = Date.now()){
 
 export function writeHomeCache(user, coords, prefs, places, now = Date.now()){
   if (!Array.isArray(places) || !places.length) return;
+  if (!coords || !Number.isFinite(coords.lng) || !Number.isFinite(coords.lat)) return;
   try {
     localStorage.setItem(homeCacheKey(user), JSON.stringify({
       places,

@@ -16,27 +16,48 @@ export default function MyReviews({ pop, showToast }){
   const [rows, setRows] = useState(null);
   const [editing, setEditing] = useState(null);
   const [draft, setDraft] = useState({ score:5, text:'' });
-  useEffect(() => {
-    listMyReviews(user).then(setRows).catch(() => setRows([]));
-  }, [user?.id]); // eslint-disable-line react-hooks/exhaustive-deps
-  const avg = rows && rows.length ? rows.reduce((a, r) => a + r.score, 0) / rows.length : null;
-  function startEdit(r){ setEditing(r.id); setDraft({ score:r.score, text:r.text || '' }); }
-  async function saveEdit(id){
-    const res = await updateReview(user, id, draft);
-    if (res.error) { showToast('Could not update review', 'error', res.error); return; }
-    setRows(rs => rs.map(r => r.id === id ? { ...r, ...draft } : r));
-    setEditing(null);
-    showToast('Review updated');
-  }
-  async function remove(id){
-    const res = await deleteReview(user, id);
-    if (res.error) { showToast('Could not delete review', 'error', res.error); return; }
-    setRows(rs => rs.filter(r => r.id !== id));
-    showToast('Review deleted');
-  }
+  const [busyId, setBusyId] = useState(null);
   // Destructive tap-proofing: the first Delete press only arms the row; the
   // write happens on an explicit Confirm, and Cancel re-arms to pristine.
   const [confirmId, setConfirmId] = useState(null);
+  useEffect(() => {
+    let alive = true;
+    listMyReviews(user)
+      .then(data => { if (alive) setRows(data || []); })
+      .catch(() => { if (alive) setRows([]); });
+    return () => { alive = false; };
+  }, [user?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  const avg = rows && rows.length ? rows.reduce((a, r) => a + Number(r.score || 0), 0) / rows.length : null;
+  function startEdit(r){ setConfirmId(null); setEditing(r.id); setDraft({ score:r.score, text:r.text || '' }); }
+  async function saveEdit(id){
+    if (busyId) return;
+    setBusyId(id);
+    try {
+      const res = await updateReview(user, id, draft);
+      if (res?.error) { showToast('Could not update review', 'error', res.error); return; }
+      setRows(rs => rs.map(r => r.id === id ? { ...r, ...draft } : r));
+      setEditing(null);
+      showToast('Review updated');
+    } catch (e) {
+      showToast('Could not update review', 'error', e?.message);
+    } finally {
+      setBusyId(null);
+    }
+  }
+  async function remove(id){
+    if (busyId) return;
+    setBusyId(id);
+    try {
+      const res = await deleteReview(user, id);
+      if (res?.error) { showToast('Could not delete review', 'error', res.error); return; }
+      setRows(rs => rs.filter(r => r.id !== id));
+      showToast('Review deleted');
+    } catch (e) {
+      showToast('Could not delete review', 'error', e?.message);
+    } finally {
+      setBusyId(null);
+    }
+  }
   const startDelete = id => setConfirmId(id);
   const cancelDelete = () => setConfirmId(null);
   return (
@@ -48,7 +69,7 @@ export default function MyReviews({ pop, showToast }){
         {rows && rows.length > 0 && (
           <div data-testid="my-reviews-summary" style={{ display:'flex', alignItems:'center', justifyContent:'space-between', marginTop:12, paddingBottom:14, borderBottom:'1px solid #EDF1F7' }}>
             <span style={{ display:'inline-flex', alignItems:'center', gap:7, fontSize:12, color:'var(--muted-ink)' }}>
-              <BookOpen size={14} color="var(--primary)"/> {rows.length} Published Reviews
+              <BookOpen size={14} color="var(--primary)"/> {rows.length} {rows.length === 1 ? 'Published Review' : 'Published Reviews'}
             </span>
             <span style={{ display:'inline-flex', alignItems:'center', gap:5, fontSize:12, fontWeight:600 }}>
               <Star size={13} fill="var(--primary)" color="var(--primary)"/> {avg.toFixed(1)} Avg Rating
@@ -61,7 +82,7 @@ export default function MyReviews({ pop, showToast }){
           {(rows || []).map(r => (
             <article key={r.id} data-testid="my-review-card" style={{ display:'flex', gap:12, border:'1px solid #EDF1F7', borderRadius:16, background:'#fff', padding:12 }}>
               <div className="thumb" style={{ width:64, height:64, minWidth:64 }}>
-                {r.photo ? <img src={r.photo} alt={r.place_name} style={{ width:'100%', height:'100%', objectFit:'cover' }}/> : <Mountain size={22}/>}
+                <Mountain size={22}/>
               </div>
               <div style={{ flex:1, minWidth:0 }}>
                 <div style={{ display:'flex', justifyContent:'space-between', alignItems:'baseline', gap:8 }}>
@@ -70,13 +91,13 @@ export default function MyReviews({ pop, showToast }){
                 </div>
                 {editing === r.id ? (
                   <div style={{ marginTop:8 }}>
-                    <select data-testid="edit-score" value={draft.score} onChange={e => setDraft(d => ({ ...d, score:Number(e.target.value) }))} style={{ width:110, padding:'8px 10px' }}>
+                    <select data-testid="edit-score" value={draft.score} disabled={busyId === r.id} onChange={e => setDraft(d => ({ ...d, score:Number(e.target.value) }))} style={{ width:110, padding:'8px 10px' }}>
                       {[5, 4, 3, 2, 1].map(n => <option key={n} value={n}>{n} ★</option>)}
                     </select>
-                    <textarea data-testid="edit-text" rows={2} value={draft.text} onChange={e => setDraft(d => ({ ...d, text:e.target.value }))} style={{ marginTop:8 }}/>
+                    <textarea data-testid="edit-text" rows={2} value={draft.text} disabled={busyId === r.id} onChange={e => setDraft(d => ({ ...d, text:e.target.value }))} style={{ marginTop:8 }}/>
                     <div style={{ display:'flex', gap:8, marginTop:8 }}>
-                      <button data-testid="save-review" className="primary-btn" style={{ minHeight:38, fontSize:13, width:'auto', padding:'0 18px' }} onClick={() => saveEdit(r.id)}>Save</button>
-                      <button className="chip" style={{ fontSize:12, padding:'8px 14px' }} onClick={() => setEditing(null)}>Cancel</button>
+                      <button data-testid="save-review" className="primary-btn" disabled={busyId === r.id} style={{ minHeight:38, fontSize:13, width:'auto', padding:'0 18px', opacity:busyId === r.id ? .65 : 1 }} onClick={() => saveEdit(r.id)}>{busyId === r.id ? 'Saving...' : 'Save'}</button>
+                      <button className="chip" disabled={busyId === r.id} style={{ fontSize:12, padding:'8px 14px' }} onClick={() => setEditing(null)}>Cancel</button>
                     </div>
                   </div>
                 ) : (
@@ -84,16 +105,16 @@ export default function MyReviews({ pop, showToast }){
                     <div style={{ marginTop:3 }}><Stars score={r.score}/></div>
                     {r.text && <p style={{ fontSize:12.5, margin:'5px 0 0', color:'var(--ink)', lineHeight:1.5 }}>{r.text}</p>}
                     <div style={{ display:'flex', justifyContent:'flex-end', gap:10, marginTop:8 }}>
-                      <button data-testid="edit-review" onClick={() => startEdit(r)} style={{ background:'none', border:'none', padding:0, fontSize:11.5, color:'var(--muted-ink)', display:'inline-flex', alignItems:'center', gap:4 }}><Pencil size={12}/> Edit</button>
+                      <button data-testid="edit-review" disabled={busyId === r.id} onClick={() => startEdit(r)} style={{ background:'none', border:'none', padding:0, fontSize:11.5, color:'var(--muted-ink)', display:'inline-flex', alignItems:'center', gap:4 }}><Pencil size={12}/> Edit</button>
                       <span style={{ color:'#CBD5E1' }}>|</span>
                       {confirmId === r.id ? (
                         <>
-                          <button data-testid="confirm-delete" onClick={() => { setConfirmId(null); remove(r.id); }} style={{ background:'none', border:'none', padding:0, fontSize:11.5, color:'var(--accent)', fontWeight:700, display:'inline-flex', alignItems:'center', gap:4 }}>Confirm delete</button>
+                          <button data-testid="confirm-delete" disabled={busyId === r.id} onClick={() => { setConfirmId(null); remove(r.id); }} style={{ background:'none', border:'none', padding:0, fontSize:11.5, color:'var(--accent)', fontWeight:700, display:'inline-flex', alignItems:'center', gap:4 }}>{busyId === r.id ? 'Deleting...' : 'Confirm delete'}</button>
                           <span style={{ color:'#CBD5E1' }}>|</span>
-                          <button data-testid="cancel-delete" onClick={cancelDelete} style={{ background:'none', border:'none', padding:0, fontSize:11.5, color:'var(--muted-ink)' }}>Cancel</button>
+                          <button data-testid="cancel-delete" disabled={busyId === r.id} onClick={cancelDelete} style={{ background:'none', border:'none', padding:0, fontSize:11.5, color:'var(--muted-ink)' }}>Cancel</button>
                         </>
                       ) : (
-                        <button data-testid="delete-review" onClick={() => startDelete(r.id)} style={{ background:'none', border:'none', padding:0, fontSize:11.5, color:'var(--muted-ink)', display:'inline-flex', alignItems:'center', gap:4 }}><Trash2 size={12}/> Delete</button>
+                        <button data-testid="delete-review" disabled={busyId === r.id} onClick={() => startDelete(r.id)} style={{ background:'none', border:'none', padding:0, fontSize:11.5, color:'var(--muted-ink)', display:'inline-flex', alignItems:'center', gap:4 }}><Trash2 size={12}/> Delete</button>
                       )}
                     </div>
                   </>

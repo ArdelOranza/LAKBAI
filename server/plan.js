@@ -31,7 +31,10 @@ const DEFAULT_DWELL_MIN = 45;
 
 const clock = v => (typeof v === 'string' && /^([01]?\d|2[0-3]):[0-5]\d$/.test(v.trim())) ? v.trim() : null;
 const toMins = v => { const [h, m] = v.split(':').map(Number); return h * 60 + m; };
-const label = m => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+const label = m => {
+  const mins = ((Math.round(m) % 1440) + 1440) % 1440;
+  return `${String(Math.floor(mins / 60)).padStart(2, '0')}:${String(mins % 60).padStart(2, '0')}`;
+};
 
 function legMinutes(km){
   if (!Number.isFinite(km) || km < 0.05) return 0;
@@ -69,15 +72,17 @@ function orderStops(stops, from){
 
 /** Replace the model's clock with one the traveler can actually drive. */
 function buildSchedule(stops, traveler, hours, startHour){
-  const start = startHour * 60;
-  const end = start + hours * 60;
+  const safeHours = Number.isFinite(Number(hours)) ? Math.min(16, Math.max(1, Number(hours))) : 4;
+  const safeStart = Number.isFinite(Number(startHour)) ? Math.min(23, Math.max(0, Number(startHour))) : 9;
+  const start = safeStart * 60;
+  const end = start + safeHours * 60;
   const schedule = [];
   let cursor = start;
   for (const s of orderStops(stops, traveler)){
     const leg = legMinutes(s.legKm);
     const arrive = cursor + leg;
     const depart = arrive + dwellFor(s);
-    if (depart > end) break; // the rest of the day no longer fits — drop it
+    if (depart > end) break; // the rest of the day no longer fits - drop it
     schedule.push({
       placeId: s.id,
       name: s.name,
@@ -119,7 +124,7 @@ function withinRadius(rows, traveler){
 }
 
 function placeList(entries){
-  return entries.map(e => `- ${e.name}${e.town ? ` — ${e.town}` : ''}${e.price ? ` — ${e.price}` : ''}`).join('\n');
+  return entries.map(e => `- ${e.name}${e.town ? ` - ${e.town}` : ''}${e.price ? ` - ${e.price}` : ''}`).join('\n');
 }
 
 /** The rows worth putting in the prompt: nearest first, capped, one or two of
@@ -151,7 +156,7 @@ function radiusLine(traveler){
   const where = town
     ? `near ${town} (${traveler.lat.toFixed(3)}, ${traveler.lng.toFixed(3)})`
     : `at ${traveler.lat.toFixed(3)}, ${traveler.lng.toFixed(3)}`;
-  return `The traveler is ${where}. Every stop MUST be within 50 km of that point — never guess a destination or send them across the province.`;
+  return `The traveler is ${where}. Every stop MUST be within 50 km of that point - never guess a destination or send them across the province.`;
 }
 
 async function planDay(message, hours, startHour = 9, deps = {}){
@@ -166,17 +171,17 @@ async function planDay(message, hours, startHour = 9, deps = {}){
   const prompt = promptRows(rows, traveler);
   const agentFn = deps.agentFn || (async (msg, h, s) => {
     const sys = rows.length
-      ? `You plan a Pangasinan day trip of ${h} hours starting ${s}:00. ${where} Use ONLY the places in this list and copy every name exactly as written — do not add a place that is not here:\n${placeList(prompt)}\nJSON only: {"title":"...","stops":[{"name":"exact name from the list","hint":"town","arrive":"HH:MM","depart":"HH:MM","activities":["..."]}]}. All times inside the ${h}-hour window starting ${s}:00.`
+      ? `You plan a Pangasinan day trip of ${h} hours starting ${s}:00. ${where} Use ONLY the places in this list and copy every name exactly as written - do not add a place that is not here:\n${placeList(prompt)}\nJSON only: {"title":"...","stops":[{"name":"exact name from the list","hint":"town","arrive":"HH:MM","depart":"HH:MM","activities":["..."]}]}. All times inside the ${h}-hour window starting ${s}:00.`
       : `You plan a Pangasinan day trip of ${h} hours starting ${s}:00. ${where} JSON only: {"title":"...","stops":[{"name":"exact place","hint":"town","arrive":"HH:MM","depart":"HH:MM","activities":["..."]}]}. Real places within 50 km only, all times inside the ${h}-hour window starting ${s}:00.`;
     let raw;
     try {
       // An empty 200 is not an answer either, so parse inside the try: any
       // failure (timeout, empty content, unparseable JSON) must reach Groq.
-      // 20s keeps the whole chain inside the client's 60s request budget.
-      raw = await require('./agent.js').callGeminiForPlan(sys, msg, { timeoutMs: 20000 });
+      // Per-provider timeouts keep cumulative fallback under 45s.
+      raw = await require('./agent.js').callGeminiForPlan(sys, msg, { timeoutMs: 10000 });
       return parsePlan(raw);
     } catch {
-      raw = await require('./groq.js').callGroq(sys, msg);
+      raw = await require('./groq.js').callGroq(sys, msg, { timeoutMs: 12000 });
       return parsePlan(raw);
     }
   });
@@ -196,8 +201,8 @@ async function planDay(message, hours, startHour = 9, deps = {}){
           const ek = keyOf(e.name);
           // Same boundary-aware rule as grounded.js hydrate(): a short model
           // name ("Cove") must not hydrate to an unrelated "... Cove Beach".
-          if (ek.length < 8 && k.length < 8) return false;
-          return ek.includes(k) || k.includes(ek);
+          if (Math.min(ek.length, k.length) < 8) return false;
+          return (' ' + ek + ' ').includes(' ' + k + ' ') || (' ' + k + ' ').includes(' ' + ek + ' ');
         });
       if (!entry || seen.has(entry.id)) continue;
       seen.add(entry.id);

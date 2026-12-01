@@ -37,21 +37,23 @@ function parseAgentJson(raw){
   }
   return obj;
 }
-async function callGemini(payload, useTools, model){
+async function callGemini(payload, useTools, model, ms = MODEL_TIMEOUT_MS){
   const key = process.env.GEMINI_API_KEY;
   if (!key) { const e = new Error('Missing GEMINI_API_KEY'); e.status = 503; throw e; }
   const body = { system_instruction: { parts: [{ text: SYSTEM }] }, contents: [{ parts: [{ text: payload }] }], generationConfig: { responseMimeType: 'application/json' } };
   if (useTools) body.tools = [{ google_search: {} }];
-  const r = await fetchWithTimeout(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${key}`, {
+  const data = await fetchWithTimeout(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${key}`, {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
+  }, ms, async (r) => {
+    if (!r.ok) { const e = new Error('Gemini error ' + r.status); e.status = r.status || 502; throw e; }
+    return r.json();
   });
-  if (!r.ok) { const e = new Error('Gemini error ' + r.status); e.status = r.status || 502; throw e; }  const data = await r.json();
   return data.candidates?.[0]?.content?.parts?.map(p => p.text || '').join('') || '';
 }
-async function callDeepSeek(payload){
+async function callDeepSeek(payload, ms = MODEL_TIMEOUT_MS){
   const key = process.env.DEEPSEEK_API_KEY;
   if (!key) { const e = new Error('Missing DEEPSEEK_API_KEY'); e.status = 503; throw e; }
-  const r = await fetchWithTimeout('https://api.deepseek.com/chat/completions', {
+  const data = await fetchWithTimeout('https://api.deepseek.com/chat/completions', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + key },
     body: JSON.stringify({
@@ -62,24 +64,25 @@ async function callDeepSeek(payload){
       ],
       response_format: { type: 'json_object' }
     })
+  }, ms, async (r) => {
+    if (!r.ok) { const e = new Error('DeepSeek error ' + r.status); e.status = r.status || 502; throw e; }
+    return r.json();
   });
-  if (!r.ok) { const e = new Error('DeepSeek error ' + r.status); e.status = r.status || 502; throw e; }
-  const data = await r.json();
   return (data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content) || '';
 }
-// A provider that never answers is cut off, and the timeout is deliberately
-// not retryable (504 is absent from RETRYABLE): retrying an identical request
-// only doubles the wait before the next provider is tried.
+// A provider that never answers is cut off, and the timeout advances straight
+// to the next distinct model/provider rather than retrying the same request.
 const MODEL_TIMEOUT_MS = 30000;
 function timedOut(ms){
   return Object.assign(new Error(`model request timed out after ${Math.round(ms / 1000)}s`), { status: 504 });
 }
-/** fetch with a hard timeout so a hung provider can't hang the API. */
-async function fetchWithTimeout(url, init = {}, ms = MODEL_TIMEOUT_MS){
+/** fetch with a hard timeout covering both headers and body parsing. */
+async function fetchWithTimeout(url, init = {}, ms = MODEL_TIMEOUT_MS, parse){
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(timedOut(ms)), ms);
   try {
-    return await fetch(url, { ...init, signal: controller.signal });
+    const r = await fetch(url, { ...init, signal: controller.signal });
+    return typeof parse === 'function' ? await parse(r) : r;
   } catch (e) {
     if (e && (e.name === 'AbortError' || e.status === 504)) throw timedOut(ms);
     throw e;
@@ -88,45 +91,79 @@ async function fetchWithTimeout(url, init = {}, ms = MODEL_TIMEOUT_MS){
   }
 }
 const RETRYABLE = [400, 429, 500, 502, 503];
+const FALLBACK_ONLY = [401, 402, 403, 404, 504];
+function isFallbackOnly(e){
+  if (!e || e.status == null) return true;
+  return FALLBACK_ONLY.includes(e.status);
+}
 function busyErr(){
-  return Object.assign(new Error('AI is busy right now — try again in a minute.'), { status: 503 });
+  return Object.assign(new Error('AI is busy right now - try again in a minute.'), { status: 503 });
 }
 const BACKOFF_MS = [0, 1500, 3000];
 async function chatRecommend(message, opts = {}){
   const wait = opts.wait || (ms => new Promise(r => setTimeout(r, ms)));
+  const ms = opts.timeoutMs || MODEL_TIMEOUT_MS;
   const payload = `User request (Pangasinan, Philippines): ${message}`;
-  let attempt = 0;
   const attempts = [
     { kind: 'gemini', model: PRIMARY_MODEL, tools: true },
     { kind: 'gemini', model: PRIMARY_MODEL, tools: false },
     { kind: 'gemini', model: FALLBACK_MODEL, tools: false }
   ];
-  if (process.env.DEEPSEEK_API_KEY) attempts.push({ kind: 'deepseek' });
-  for (const a of attempts){
-    if (attempt > 0) await wait(BACKOFF_MS[Math.min(attempt, BACKOFF_MS.length - 1)]);
+  if (process.env.DEEPSEEK_API_KEY) attempts.push({ kind: 'deepseek', model: 'deepseek-chat' });
+  let retryCount = 0;
+  let needsBackoff = false;
+  for (let i = 0; i < attempts.length; i++){
+    const a = attempts[i];
+    if (needsBackoff) await wait(BACKOFF_MS[Math.min(retryCount, BACKOFF_MS.length - 1)]);
+    needsBackoff = false;
     try {
       const text = a.kind === 'deepseek'
-        ? await callDeepSeek(payload).catch(() => { throw busyErr(); })
-        : await callGemini(payload, a.tools, a.model);
+        ? await callDeepSeek(payload, ms)
+        : await callGemini(payload, a.tools, a.model, ms);
       return parseAgentJson(text);
     } catch (e) {
-      if (!RETRYABLE.includes(e.status)) throw e;
-      if (attempt === attempts.length - 1) throw busyErr();
-      if (e.status === 429 || e.status === 503) e.message = 'AI is busy right now — try again in a moment.';
-      attempt++;
+      const retry = e && RETRYABLE.includes(e.status);
+      const fallback = isFallbackOnly(e);
+      if (!retry && !fallback) throw e;
+      if (fallback) {
+        while (i + 1 < attempts.length && attempts[i + 1].kind === a.kind && attempts[i + 1].model === a.model) {
+          i++;
+        }
+      }
+      if (i >= attempts.length - 1) {
+        if (e && e.status === 504) throw e;
+        throw busyErr();
+      }
+      if (e && (e.status === 429 || e.status === 503)) e.message = 'AI is busy right now - try again in a moment.';
+      if (retry) {
+        retryCount++;
+        needsBackoff = true;
+      }
     }
   }
   throw busyErr();
 }
 async function runSteps(wait, steps){
+  let retryCount = 0;
+  let needsBackoff = false;
   for (let i = 0; i < steps.length; i++){
-    if (i > 0) await wait(BACKOFF_MS[Math.min(i, BACKOFF_MS.length - 1)]);
+    if (needsBackoff) await wait(BACKOFF_MS[Math.min(retryCount, BACKOFF_MS.length - 1)]);
+    needsBackoff = false;
     try {
       return await steps[i]();
     } catch (e) {
-      if (!RETRYABLE.includes(e.status)) throw e;
-      if (i === steps.length - 1) throw busyErr();
-      if (e.status === 429 || e.status === 503) e.message = 'AI is busy right now — try again in a moment.';
+      const retry = e && RETRYABLE.includes(e.status);
+      const fallback = isFallbackOnly(e);
+      if (!retry && !fallback) throw e;
+      if (i === steps.length - 1) {
+        if (e && e.status === 504) throw e;
+        throw busyErr();
+      }
+      if (e && (e.status === 429 || e.status === 503)) e.message = 'AI is busy right now - try again in a moment.';
+      if (retry) {
+        retryCount++;
+        needsBackoff = true;
+      }
     }
   }
   throw busyErr();
@@ -137,18 +174,19 @@ async function callGeminiForPlan(sys, msg, opts = {}){
   const attempt = model => async () => {
     const key = process.env.GEMINI_API_KEY;
     if (!key) { const e = new Error('Missing GEMINI_API_KEY'); e.status = 503; throw e; }
-    const r = await fetchWithTimeout(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${key}`, {
+    const data = await fetchWithTimeout(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${key}`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ system_instruction: { parts: [{ text: sys }] }, contents: [{ parts: [{ text: `Trip request: ${msg}` }] }], generationConfig: { responseMimeType: 'application/json' } })
-    }, ms);
-    if (!r.ok) { const e = new Error('Gemini error ' + r.status); e.status = r.status || 502; throw e; }
-    const data = await r.json();
+    }, ms, async (r) => {
+      if (!r.ok) { const e = new Error('Gemini error ' + r.status); e.status = r.status || 502; throw e; }
+      return r.json();
+    });
     return data.candidates?.[0]?.content?.parts?.map(p => p.text || '').join('') || '';
   };
   const ds = async () => {
     const key = process.env.DEEPSEEK_API_KEY;
     if (!key) { const e = new Error('Missing DEEPSEEK_API_KEY'); e.status = 503; throw e; }
-    const r = await fetchWithTimeout('https://api.deepseek.com/chat/completions', {
+    const data = await fetchWithTimeout('https://api.deepseek.com/chat/completions', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + key },
       body: JSON.stringify({
@@ -159,9 +197,10 @@ async function callGeminiForPlan(sys, msg, opts = {}){
         ],
         response_format: { type: 'json_object' }
       })
-    }, ms);
-    if (!r.ok) { const e = new Error('DeepSeek error ' + r.status); e.status = r.status || 502; throw e; }
-    const data = await r.json();
+    }, ms, async (r) => {
+      if (!r.ok) { const e = new Error('DeepSeek error ' + r.status); e.status = r.status || 502; throw e; }
+      return r.json();
+    });
     return (data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content) || '';
   };
   // The primary model can be rate-limited for a whole quota window (429

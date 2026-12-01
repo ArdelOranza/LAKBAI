@@ -285,6 +285,12 @@ const Map = forwardRef(function Map(
         });
         map = instance;
         if (!instance.painter) {
+          try {
+            instance.remove();
+          } catch {
+            // ignore cleanup error on painterless instance
+          }
+          map = undefined;
           throw new Error("MapLibre could not start: WebGL2 is unavailable");
         }
 
@@ -313,7 +319,11 @@ const Map = forwardRef(function Map(
     return () => {
       cancelled = true;
       if (!map) return;
-      map.remove();
+      try {
+        map.remove();
+      } catch {
+        // ignore cleanup error
+      }
       setIsLoaded(false);
       setIsStyleLoaded(false);
       setMapInstance(null);
@@ -335,15 +345,18 @@ const Map = forwardRef(function Map(
     // drop it — retry once it settles instead of desyncing until the next tap.
     if (mapInstance.isMoving()){
       const retry = setTimeout(() => {
-        if (mapInstance && isControlled) {
+        if (mapInstance && isControlled && !mapInstance.isMoving()) {
           internalUpdateRef.current = true;
-          mapInstance.jumpTo({
-            center: viewport.center ?? getViewport(mapInstance).center,
-            zoom: viewport.zoom ?? getViewport(mapInstance).zoom,
-            bearing: viewport.bearing ?? getViewport(mapInstance).bearing,
-            pitch: viewport.pitch ?? getViewport(mapInstance).pitch,
-          });
-          internalUpdateRef.current = false;
+          try {
+            mapInstance.jumpTo({
+              center: viewport.center ?? getViewport(mapInstance).center,
+              zoom: viewport.zoom ?? getViewport(mapInstance).zoom,
+              bearing: viewport.bearing ?? getViewport(mapInstance).bearing,
+              pitch: viewport.pitch ?? getViewport(mapInstance).pitch,
+            });
+          } finally {
+            internalUpdateRef.current = false;
+          }
         }
       }, 400);
       return () => clearTimeout(retry);
@@ -368,8 +381,11 @@ const Map = forwardRef(function Map(
     }
 
     internalUpdateRef.current = true;
-    mapInstance.jumpTo(next);
-    internalUpdateRef.current = false;
+    try {
+      mapInstance.jumpTo(next);
+    } finally {
+      internalUpdateRef.current = false;
+    }
   }, [mapInstance, isControlled, viewport]);
 
   // Handle style change: close the gate (so layer children tear down and
@@ -1277,7 +1293,7 @@ function MapRoute({
       }
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isLoaded, map]);
+  }, [isLoaded, map, sourceId, layerId]);
 
   // When coordinates change, update the source data
   useEffect(() => {

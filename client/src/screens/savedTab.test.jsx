@@ -7,6 +7,7 @@ vi.mock('../store.js', () => ({
   listFavorites: vi.fn(async () => ({ data: [{ place_id: 'p-123', name: 'Saved Beach', lng: 120.3, lat: 16.1, photo: null, categories: ['beach'] }] })),
   removeFavorite: vi.fn(async () => ({})),
   saveFavorite: vi.fn(async () => ({})),
+  flushOutbox: vi.fn(async () => {}),
 }));
 vi.mock('../AuthContext.jsx', () => ({
   useAuth: () => ({ user: { id: 'u1' } }),

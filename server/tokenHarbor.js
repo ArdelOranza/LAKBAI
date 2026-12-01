@@ -1,4 +1,4 @@
-// Token Harbor — one OpenAI-compatible key over many models, with free routes.
+// Token Harbor - one OpenAI-compatible key over many models, with free routes.
 //
 // This is the chat chain's first provider: its free routes accept our full
 // grounded context (1M window) and do not charge the balance, so an exhausted
@@ -20,6 +20,8 @@ async function callTokenHarbor(system, payload, opts = {}){
     maxTokens: opts.maxTokens || DEFAULT_MAX_TOKENS,
     label: 'Token Harbor',
     missingKeyMessage: 'Missing TOKEN_HARBOR_API_KEY',
+    timeoutMs: opts.timeoutMs,
+    signal: opts.signal,
   });
 }
 

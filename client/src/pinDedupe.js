@@ -28,6 +28,10 @@ const NOISE = new Set([
 
 const isNoise = w => NOISE.has(w) || NOISE.has(w.replace(/s$/, ''));
 
+function validCoord(v){
+  return v !== null && v !== '' && v !== undefined && Number.isFinite(Number(v));
+}
+
 function words(name){
   return String(name || '')
     .toLowerCase()
@@ -55,15 +59,15 @@ const MAX_EXTRA = 2;
 // so it may only meet another record that is also some kind of plaza. A church
 // named after its town may still meet the basilica it is.
 const TYPES = [
-  ['worship', /church|parish|basilica|cathedral|chapel|shrine/],
-  ['beach', /beach|shore|coast/],
-  ['falls', /falls?|waterfall/],
-  ['cave', /cave/],
-  ['island', /island/],
-  ['park', /park|plaza|square|garden|grounds/],
-  ['museum', /museum/],
-  ['food', /restaurant|restobar|cafe|coffee|grill|eatery|diner|kitchen|kainan|carinderia/],
-  ['stay', /resort|hotel|inn|lodge|homestay/],
+  ['worship', /\b(?:church|parish|basilica|cathedral|chapel|shrine)\b/],
+  ['beach', /\b(?:beach|shore|coast)\b/],
+  ['falls', /\b(?:falls?|waterfall)\b/],
+  ['cave', /\bcave\b/],
+  ['island', /\bisland\b/],
+  ['park', /\b(?:park|plaza|square|garden|grounds)\b/],
+  ['museum', /\bmuseum\b/],
+  ['food', /\b(?:restaurant|restobar|cafe|coffee|grill|eatery|diner|kitchen|kainan|carinderia)\b/],
+  ['stay', /\b(?:resort|hotel|inn|lodge|homestay)\b/],
 ];
 function typesOf(name){
   const text = String(name || '').toLowerCase();
@@ -97,6 +101,7 @@ function isSubset(small, big){
  */
 export function samePlace(a, b){
   if (!a || !b) return false;
+  if (!validCoord(a.lng) || !validCoord(a.lat) || !validCoord(b.lng) || !validCoord(b.lat)) return false;
   const km = haversineKm(Number(a.lng), Number(a.lat), Number(b.lng), Number(b.lat));
   if (km == null || km > DISTINCT_KM) return false;
   const ta = [...new Set(pinTokens(a.name))];
@@ -104,7 +109,10 @@ export function samePlace(a, b){
   if (!ta.length || !tb.length) return false;
   const pa = [...new Set(primaryTokens(a.name))];
   const pb = [...new Set(primaryTokens(b.name))];
-  if (pa.length && pb.length && compact(pa) === compact(pb)) return true;
+  if (pa.length && pb.length && compact(pa) === compact(pb)) {
+    if (pa.length === 1 && pb.length === 1 && !sameKind(a.name, b.name)) return false;
+    return true;
+  }
   const [small, big] = ta.length <= tb.length ? [ta, tb] : [tb, ta];
   // One identifying word is weak evidence: it may just be the town. Demand a
   // matching kind of place as well ("Manaoag Church" -> the Manaoag basilica),
@@ -112,7 +120,7 @@ export function samePlace(a, b){
   if (small.length === 1 && !sameKind(a.name, b.name)) return false;
   if (isSubset(small, big) && big.length - small.length <= MAX_EXTRA) return true;
   const [one, many] = pa.length <= pb.length ? [pa, pb] : [pb, pa];
-  if (one.length === 1 && many.length > 1 && many.includes(one[0]) && km <= CLOSE_KM) return true;
+  if (one.length === 1 && many.length > 1 && many.includes(one[0]) && km <= CLOSE_KM && sameKind(a.name, b.name)) return true;
   return false;
 }
 

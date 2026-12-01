@@ -22,9 +22,11 @@ export default function Profile({ push, setTab, user, signOut }){
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
   useEffect(() => {
-    listPlans(u).then(r => setPlans(r.data || []));
-    listMyReviews(u).then(setReviews);
-    loadPrefs(u).then(p => { setName(p.display_name || ''); setPhone(p.phone || ''); });
+    let alive = true;
+    listPlans(u).then(r => { if (alive) setPlans(r?.data || []); }).catch(() => {});
+    listMyReviews(u).then(r => { if (alive) setReviews(r || []); }).catch(() => {});
+    loadPrefs(u).then(p => { if (alive) { setName(p?.display_name || ''); setPhone(p?.phone || ''); } }).catch(() => {});
+    return () => { alive = false; };
   }, [u?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const displayName = name || email.split('@')[0] || 'Traveler';
@@ -77,7 +79,7 @@ export default function Profile({ push, setTab, user, signOut }){
           </button>
           <button className="menu-row" data-testid="menu-submissions" onClick={() => push({ name:'mySubmissions' })}>
             <span className="mi"><MapPinPlus size={18}/></span>
-            My submissions
+            My Submissions
             <span className="chev"><ChevronRight size={18}/></span>
           </button>
           {!inNativeApp() && (

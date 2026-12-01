@@ -1,6 +1,6 @@
 /**
  * Separate-domain admin API client. Token is typed in once and kept in
- * localStorage — never baked into the bundle, never logged.
+ * sessionStorage with an in-memory fallback (never baked into the bundle, never logged).
  *
  * Deployed as its own domain (e.g. admin.lakbai.example) in production,
  * so the API base comes from VITE_API_URL. Local dev uses the Vite proxy.
@@ -8,14 +8,38 @@
 const TOKEN_KEY = 'lakbai.admin.token';
 const API_BASE = (import.meta.env?.VITE_API_URL || '').replace(/\/$/, '');
 
-export function getToken() {
-  try { return localStorage.getItem(TOKEN_KEY) || ''; } catch { return ''; }
+let memoryToken = '';
+let unauthorizedCallback = null;
+
+export function onUnauthorized(fn) {
+  unauthorizedCallback = typeof fn === 'function' ? fn : null;
+  return () => {
+    if (unauthorizedCallback === fn) unauthorizedCallback = null;
+  };
 }
-export function setToken(tok) {
+
+export function getToken() {
   try {
-    if (tok) localStorage.setItem(TOKEN_KEY, tok);
-    else localStorage.removeItem(TOKEN_KEY);
-  } catch { /* private window */ }
+    const stored = sessionStorage.getItem(TOKEN_KEY);
+    if (stored) {
+      memoryToken = stored;
+      return stored;
+    }
+  } catch { /* storage blocked */ }
+  return memoryToken;
+}
+
+export function setToken(tok) {
+  const value = tok ? String(tok) : '';
+  memoryToken = value;
+  try {
+    if (value) sessionStorage.setItem(TOKEN_KEY, value);
+    else sessionStorage.removeItem(TOKEN_KEY);
+  } catch { /* private window or blocked storage */ }
+}
+
+export function clearToken() {
+  setToken('');
 }
 
 async function req(path, opts = {}) {
@@ -23,12 +47,45 @@ async function req(path, opts = {}) {
   const tok = getToken();
   if (tok) headers['x-admin-token'] = tok;
   const r = await fetch(API_BASE + path, { ...opts, headers });
-  const body = await r.json().catch(() => ({}));
+  const contentType = (r.headers?.get?.('content-type') || '').toLowerCase();
+  const isJson = contentType.includes('application/json');
+
+  let body = null;
+  if (isJson) {
+    try {
+      body = await r.json();
+    } catch {
+      if (r.ok) {
+        const e = new Error('Invalid JSON response from admin API. Check VITE_API_URL.');
+        e.status = r.status;
+        throw e;
+      }
+      body = {};
+    }
+  } else if (r.ok) {
+    const e = new Error('Expected JSON from admin API but received a non-JSON response. Check VITE_API_URL.');
+    e.status = r.status;
+    throw e;
+  } else {
+    body = await r.json().catch(() => ({}));
+  }
+
   if (!r.ok) {
-    const e = new Error(body.error || ('Request failed: ' + r.status));
+    if (r.status === 401) {
+      clearToken();
+      if (unauthorizedCallback) unauthorizedCallback();
+    }
+    const e = new Error((body && body.error) || ('Request failed: ' + r.status));
     e.status = r.status;
     throw e;
   }
+
+  if (!body || typeof body !== 'object') {
+    const e = new Error('Unexpected empty response from admin API.');
+    e.status = r.status;
+    throw e;
+  }
+
   return body;
 }
 

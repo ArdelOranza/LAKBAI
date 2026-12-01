@@ -16,6 +16,6 @@ test('pinned spots (with coords) stay inside the locked Pangasinan bbox; >= 80% 
   const pinned = SPOTS.filter(s => Number.isFinite(s.lng) && Number.isFinite(s.lat));
   assert.ok(pinned.length >= Math.floor(SPOTS.length * 0.8), '80% geocoded');
   for (const s of pinned){
-    assert.ok(s.lng >= 119.7 && s.lng <= 120.7 && s.lat >= 15.7 && s.lat <= 16.5, s.name + ' in bbox');
+    assert.ok(s.lng >= 119.7 && s.lng <= 120.95 && s.lat >= 15.6 && s.lat <= 16.5, s.name + ' in bbox');
   }
 });

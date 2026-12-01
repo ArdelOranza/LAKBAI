@@ -53,7 +53,7 @@ beforeEach(() => {
 
 describe('dynamic search (not static)', () => {
   it('a cached query revalidates live instead of serving stale rows forever', async () => {
-    sess.map['lakbai.rec:falls'] = staleRows; // poison cache
+    sess.map['lakbai.rec:falls|119.900,16.100'] = staleRows; // poison cache
     const h = await mount('falls');
     expect(recommend).toHaveBeenCalled(); // must hit the network despite cache
     expect(h.container.textContent).toContain('Fresh Result');

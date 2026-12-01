@@ -3,33 +3,39 @@ import { ArrowRight } from 'lucide-react';
 import Logo from '../logo.jsx';
 import { PrimaryBtn, GoogleBtn } from '../ui.jsx';
 import { useAuth } from '../AuthContext.jsx';
+import { friendlyAuthError } from '../authErrors.js';
 
 export default function Splash({ onGetStarted, onLogIn }){
   const { signInWithGoogle, configured } = useAuth();
   const [googleNote, setGoogleNote] = useState(null);
   const [busy, setBusy] = useState(false);
 
-  // If the browser suspends us for Google then restores from bfcache on
-  // back-press, busy would still be true and the buttons dead. Clear it.
-  // (Only pageshow: visibilitychange also fires when the traveler merely
-  // backgrounds mid-request, and clearing then allows a double-submit that
-  // overwrites the PKCE verifier.)
+  // If the browser suspends us for Google or an Android Custom Tab is dismissed,
+  // busy would stay true and the buttons dead. Clear it on return.
   useEffect(() => {
     const clear = () => setBusy(false);
+    const onVis = () => { if (document.visibilityState === 'visible') setBusy(false); };
     window.addEventListener('pageshow', clear);
-    return () => { window.removeEventListener('pageshow', clear); };
+    window.addEventListener('focus', clear);
+    document.addEventListener('visibilitychange', onVis);
+    return () => {
+      window.removeEventListener('pageshow', clear);
+      window.removeEventListener('focus', clear);
+      document.removeEventListener('visibilitychange', onVis);
+    };
   }, []);
 
   async function google(){
+    if (busy || !configured) return;
     setBusy(true); setGoogleNote(null);
     let res;
     try { res = await signInWithGoogle(); }
-    catch (e) { res = { error: String(e?.message || e) }; }
-    finally { setBusy(false); }
-    // A successful call leaves the page for Google, so only errors land here.
-    if (res.error){
+    catch (e) { res = { error: friendlyAuthError(String(e?.message || e)) }; }
+    // A successful call leaves the page for Google; keep busy true unless it failed.
+    if (res?.error){
+      setBusy(false);
       setGoogleNote(/not enabled|provider/i.test(res.error)
-        ? 'Google sign-in isn’t available right now — use email for now.'
+        ? 'Google sign-in isn’t available right now. Use email for now.'
         : res.error);
     }
   }

@@ -11,12 +11,12 @@
 // entries for a page heading ("Lingayen (Provincial Capital)"); those
 // annotations are dropped here, because this is a value a traveller picks.
 export const TOWNS = [
-  'Alaminos City', 'Bolinao', 'Agno', 'Anda', 'Bani', 'Burgos', 'Dasol', 'Infanta', 'Mabini', 'Sual',
-  'Lingayen', 'Aguilar', 'Basista', 'Binmaley', 'Bugallon', 'Labrador', 'Mangatarem', 'Urbiztondo',
-  'San Carlos City', 'Bayambang', 'Calasiao', 'Malasiqui', 'Mapandan', 'Santa Barbara',
-  'Dagupan City', 'Manaoag', 'Mangaldan', 'San Fabian', 'San Jacinto',
-  'Urdaneta City', 'Villasis', 'Alcala', 'Bautista', 'Binalonan', 'Laoac', 'Pozorrubio', 'Sison', 'Santo Tomas', 'Rosales',
-  'Asingan', 'Balungao', 'Natividad', 'San Manuel', 'San Nicolas', 'San Quintin', 'Santa Maria', 'Tayug', 'Umingan',
+  'Agno', 'Aguilar', 'Alaminos City', 'Alcala', 'Anda', 'Asingan', 'Balungao', 'Bani',
+  'Basista', 'Bautista', 'Bayambang', 'Binalonan', 'Binmaley', 'Bolinao', 'Bugallon', 'Burgos',
+  'Calasiao', 'Dagupan City', 'Dasol', 'Infanta', 'Labrador', 'Laoac', 'Lingayen', 'Mabini',
+  'Malasiqui', 'Manaoag', 'Mangaldan', 'Mangatarem', 'Mapandan', 'Natividad', 'Pozorrubio', 'Rosales',
+  'San Carlos City', 'San Fabian', 'San Jacinto', 'San Manuel', 'San Nicolas', 'San Quintin', 'Santa Barbara', 'Santa Maria',
+  'Santo Tomas', 'Sison', 'Sual', 'Tayug', 'Umingan', 'Urbiztondo', 'Urdaneta City', 'Villasis',
 ];
 
 // The words the app already sorts places by (filters.js, browse.js kindMatch).
@@ -24,9 +24,10 @@ export const TOWNS = [
 // existing filters instead of needing a new category nobody filters on.
 export const CATEGORIES = ['Beach', 'Nature', 'Food', 'Stay', 'Culture', 'Event'];
 
-// The same province lock the database check and the server use
-// (119.7,15.7,120.7,16.5): a mis-panned map cannot submit a pin in Manila.
-export const PROVINCE_BBOX = { minLng: 119.7, minLat: 15.7, maxLng: 120.7, maxLat: 16.5 };
+// Province bounding box (119.7,15.6,120.95,16.5), wide enough to include
+// eastern towns (Tayug, San Nicolas, Natividad, San Quintin, Umingan) while
+// blocking pins outside Pangasinan.
+export const PROVINCE_BBOX = { minLng: 119.7, minLat: 15.6, maxLng: 120.95, maxLat: 16.5 };
 
 /** The note column is 500 characters; the form should not let it overflow. */
 export const NOTE_MAX = 500;
@@ -38,15 +39,17 @@ export function inProvince(lng, lat){
     && y >= PROVINCE_BBOX.minLat && y <= PROVINCE_BBOX.maxLat;
 }
 
-/** "16.0434, 120.3431" — latitude first, the way a map coordinate reads. */
+/** "16.0434, 120.3431" (latitude first, the way a map coordinate reads). */
 export function pointLabel(point){
-  if (!point || !Number.isFinite(Number(point.lat)) || !Number.isFinite(Number(point.lng))) return '';
-  return `${Number(point.lat).toFixed(4)}, ${Number(point.lng).toFixed(4)}`;
+  if (!point || point.lat == null || point.lng == null || point.lat === '' || point.lng === '') return '';
+  const lat = Number(point.lat), lng = Number(point.lng);
+  if (!Number.isFinite(lat) || !Number.isFinite(lng)) return '';
+  return `${lat.toFixed(4)}, ${lng.toFixed(4)}`;
 }
 
 /**
  * The point a Continue tap would submit, or null when there is not one yet.
- * In "gps" mode a null fix means no fix has arrived — the caller must pass one
+ * In "gps" mode a null fix means no fix has arrived; the caller must pass one
  * rather than letting this reach for the Pangasinan fallback centre, which is
  * where the app happens to look, not where the traveller is standing.
  */
@@ -59,7 +62,10 @@ export function resolvePoint({ mode, mapCenter, fix } = {}){
 /** Why Continue is unavailable, in the traveller's words; null when it is ready. */
 export function continueHint(opts = {}){
   if (opts.mode === 'gps' && !opts.fix) return 'Waiting for GPS...';
-  if (!resolvePoint(opts)) return 'Move the map to place the pin inside Pangasinan';
+  if (!resolvePoint(opts)) {
+    if (opts.mode === 'gps') return 'Your GPS location is outside Pangasinan. Switch to Choose on map to place a pin inside Pangasinan.';
+    return 'Move the map to place the pin inside Pangasinan';
+  }
   return null;
 }
 
@@ -73,19 +79,22 @@ export function detailsComplete(draft = {}){
 
 /** The row as `place_submissions` stores it: trimmed, one category, no empty strings. */
 export function submissionRow(userId, draft = {}){
-  const blank = v => { const s = String(v ?? '').trim(); return s === '' ? null : s; };
-  const note = blank(draft.note);
+  const blank = (v, max) => {
+    const s = String(v ?? '').trim();
+    if (s === '') return null;
+    return max ? s.slice(0, max) : s;
+  };
   return {
     user_id: userId,
-    name: String(draft.name || '').trim(),
+    name: String(draft.name || '').trim().slice(0, 120),
     town: String(draft.town || '').trim(),
-    barangay: blank(draft.barangay),
+    barangay: blank(draft.barangay, 120),
     categories: draft.category ? [draft.category] : [],
     lng: Number(draft.lng),
     lat: Number(draft.lat),
-    note: note ? note.slice(0, NOTE_MAX) : null,
-    hours: blank(draft.hours),
-    price: blank(draft.price),
+    note: blank(draft.note, NOTE_MAX),
+    hours: blank(draft.hours, 120),
+    price: blank(draft.price, 120),
     photo_path: blank(draft.photoPath),
   };
 }

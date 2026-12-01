@@ -9,8 +9,8 @@
  * dropped when its bold label actually names one of the cards.
  */
 
-const BULLET = /^\s*[-*•]\s+/;
-const BOLD_LABEL = /^\s*[-*•]\s+\*\*([^*]+)\*\*/;
+const BULLET = /^\s*(?:[-*•]|\d+[.)])\s+/;
+const BOLD_LABEL = /^\s*(?:[-*•]|\d+[.)])\s+\*\*([^*]+)\*\*/;
 
 const norm = s => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').replace(/\s+/g, ' ').trim();
 
@@ -21,7 +21,7 @@ function isPlaceBullet(line, names){
   if (!names.length) return true;
   const label = norm(m[1]);
   if (!label) return false;
-  return names.some(n => label === n || label.includes(n));
+  return names.some(n => label === n || label.includes(n) || (label.length > 3 && n.includes(label)));
 }
 
 export function answerLead(text, hasCards = false, placeNames = []){

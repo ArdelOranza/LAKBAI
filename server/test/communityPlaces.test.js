@@ -59,7 +59,7 @@ test('toSpot maps a stored row onto the spot shape the map already renders', () 
   assert.deepEqual(spot.categories, ['restaurant']);
   assert.equal(spot.lng, 120.1);
   assert.equal(spot.lat, 16.3);
-  assert.equal(spot.photoSource, 'community');
+  assert.equal(spot.photoSource, 'mapbox');
   assert.equal(spot.community, true);
 });
 

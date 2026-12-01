@@ -15,6 +15,7 @@ const { createJsonStore } = require('./jsonStore.js');
 
 const DAY = 24 * 60 * 60 * 1000;
 const MAX_ENTRIES = 5000;
+const SAVE_DEBOUNCE_MS = 1000;
 
 function defaultFile(){
   return process.env.LAKBAI_PHOTO_CACHE_FILE
@@ -33,6 +34,7 @@ function normalizeDoc(raw){
  * @param {string} [opts.file] on-disk cache file
  * @param {number} [opts.hitTtl] how long a found photo is reused
  * @param {number} [opts.missTtl] how long a "not found" answer is reused
+ * @param {number} [opts.saveDelayMs] debounce delay for persistence writes
  * @param {() => number} [opts.now] clock, injectable for tests
  * @param {object} [opts.env] environment, injectable for tests
  * @param {Function} [opts.fetchImpl] Supabase fetch, injectable for tests
@@ -41,6 +43,7 @@ function createPhotoCache(opts = {}){
   const file = opts.file || defaultFile();
   const hitTtl = opts.hitTtl === undefined ? 90 * DAY : opts.hitTtl;
   const missTtl = opts.missTtl === undefined ? 14 * DAY : opts.missTtl;
+  const saveDelayMs = opts.saveDelayMs === undefined ? SAVE_DEBOUNCE_MS : opts.saveDelayMs;
   const now = opts.now || Date.now;
 
   // The cache is best-effort: a failed save must never break a photo lookup.
@@ -55,9 +58,10 @@ function createPhotoCache(opts = {}){
   });
 
   let loaded = false;
+  let saveTimer = null;
   const entries = new Map(); // key -> { value, at }
 
-  function applyDoc(doc){
+  function applyDoc(doc, { merge = false } = {}){
     const src = doc && doc.photos && typeof doc.photos === 'object' ? doc.photos : {};
     for (const [key, entry] of Object.entries(src)){
       if (!entry || typeof entry.at !== 'number') continue;
@@ -66,6 +70,10 @@ function createPhotoCache(opts = {}){
       const value = entry.value && typeof entry.value === 'object' && entry.value.src
         ? { src: String(entry.value.src), page: String(entry.value.page || ''), title: String(entry.value.title || '') }
         : null;
+      if (merge){
+        const prev = entries.get(key);
+        if (prev && prev.at >= entry.at) continue;
+      }
       entries.set(key, { value, at: entry.at });
     }
   }
@@ -79,16 +87,38 @@ function createPhotoCache(opts = {}){
   /** Load the remote document (no-op for the file backend). */
   async function ready(){
     await store.ready();
-    if (!loaded){ loaded = true; applyDoc(store.read()); }
+    const wasLoaded = loaded;
+    loaded = true;
+    applyDoc(store.read(), { merge: wasLoaded });
+    prune();
   }
 
-  function save(){
+  function flush(){
+    if (saveTimer){
+      clearTimeout(saveTimer);
+      saveTimer = null;
+    }
+    if (!store.hydrated) return Promise.resolve();
     // Fire-and-forget: the in-memory entry is already correct, and losing one
     // cache write only costs a Commons lookup next boot.
-    store.write({
+    return store.write({
       version: 1,
       photos: Object.fromEntries(entries),
     }).catch(() => { /* best effort */ });
+  }
+
+  function save(){
+    if (!store.hydrated) return;
+    if (saveDelayMs <= 0){
+      flush();
+      return;
+    }
+    if (saveTimer) clearTimeout(saveTimer);
+    saveTimer = setTimeout(() => {
+      saveTimer = null;
+      flush();
+    }, saveDelayMs);
+    if (saveTimer.unref) saveTimer.unref();
   }
 
   function prune(){
@@ -99,8 +129,9 @@ function createPhotoCache(opts = {}){
 
   return {
     file,
-    backend: store.backend,
+    get backend(){ return store.backend; },
     ready,
+    flush,
     /** Cached answer, or undefined when the place has never been looked up. */
     get(key){
       load();

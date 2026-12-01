@@ -6,7 +6,8 @@ import { createRoot } from 'react-dom/client';
 
 const recommend = vi.hoisted(() => vi.fn(async () => ({ places: [{ id: 'fresh', name: 'Fresh New Gem', lng: 120.1, lat: 16.1, categories: ['Beach'] }] })));
 
-vi.mock('../api.js', () => ({ recommend }));
+vi.mock('../App.jsx', () => ({ FALLBACK_CENTER: { lng: 120.23, lat: 16.03 } }));
+vi.mock('../api.js', () => ({ recommend, chat: vi.fn(), itineraryFromSaved: vi.fn() }));
 vi.mock('../geocode.js', () => ({ reverseGeocode: vi.fn(async () => 'Alaminos City, Pangasinan') }));
 
 import Home from './Home.jsx';
@@ -66,7 +67,7 @@ describe('Home with a saved feed', () => {
     seedCache(60 * 60 * 1000);
     const { container, root } = await mount();
 
-    // The stale list is already visible — no empty state, no shimmer.
+    // The stale list is already visible: no empty state, no shimmer.
     expect(container.textContent).toContain('Patar White Sand Beach');
     expect(container.textContent).not.toContain('Finding hidden gems for you…');
 
@@ -87,7 +88,7 @@ describe('Home with a saved feed', () => {
 
   it('paints the saved feed before the first GPS fix, not the province centre', async () => {
     // A cold launch starts with the fallback centre until the fix lands. That is
-    // not a move, so the Dagupan feed must paint immediately — no shimmer.
+    // not a move, so the Dagupan feed must paint immediately without shimmer.
     seedCache(60 * 1000, DAGUPAN);
     const { container, root } = await mount(FALLBACK_CENTER);
 

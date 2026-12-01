@@ -147,7 +147,7 @@ test('the photo cache hydrates from and saves to Supabase', async () => {
   const key = 'patar beach|bolinao';
   const rows = [{ doc: { version: 1, photos: { [key]: { value: { src: 'https://x/p.jpg', page: '', title: '' }, at: Date.now() } } } }];
   const { calls, fetchImpl } = fakeSupabase(rows);
-  const cache = createPhotoCache({ file: tempFile('cache'), env: ENV, fetchImpl, now: () => Date.now() });
+  const cache = createPhotoCache({ file: tempFile('cache'), env: ENV, fetchImpl, saveDelayMs: 0, now: () => Date.now() });
   assert.equal(cache.backend, 'supabase');
   await cache.ready();
   assert.equal(cache.get(key).value.src, 'https://x/p.jpg');

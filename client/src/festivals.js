@@ -427,7 +427,6 @@ export const FESTIVALS = [
     ],
     photos: [
       'https://www.hlimg.com/images/events/738X538/aa_1528868323e.jpg',
-      'https://commons.wikimedia.org/wiki/File:Calasiao_Puto_Festival_2024_in_Calasiao,_Pangasinan_4.jpg',
     ],
     source: 'https://www.pangasinan.gov.ph/city-municipalities/calasiao/',
     lng: 120.35033, lat: 16.01567,
@@ -446,7 +445,8 @@ function edition(year, f){
 
 function editionFor(f, from){
   const now = startOfDay(from);
-  for (const year of [from.getFullYear(), from.getFullYear() + 1]) {
+  const y = from.getFullYear();
+  for (const year of [y - 1, y, y + 1]) {
     const ed = edition(year, f);
     if (endOfDay(ed.ends) >= now) return ed;
   }

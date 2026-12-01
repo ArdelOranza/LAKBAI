@@ -73,14 +73,17 @@ export function attachCarouselDrag(el){
   el.addEventListener('mousedown', onDown);
   window.addEventListener('mousemove', onMove);
   window.addEventListener('mouseup', onUp);
+  window.addEventListener('blur', onUp);
   el.addEventListener('click', onClick, true);
   el.addEventListener('wheel', onWheel, { passive: false });
 
   return () => {
     clearTimeout(clickTimer);
+    el.classList.remove('dragging');
     el.removeEventListener('mousedown', onDown);
     window.removeEventListener('mousemove', onMove);
     window.removeEventListener('mouseup', onUp);
+    window.removeEventListener('blur', onUp);
     el.removeEventListener('click', onClick, true);
     el.removeEventListener('wheel', onWheel);
   };

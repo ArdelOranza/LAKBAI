@@ -29,7 +29,7 @@ describe('inProvince', () => {
     expect(inProvince(121.0, 15.976)).toBe(false); // east of the bbox
     expect(inProvince(120.572, 14.6)).toBe(false);  // south of the bbox
     expect(inProvince(NaN, 15.976)).toBe(false);
-    expect(PROVINCE_BBOX).toEqual({ minLng: 119.7, minLat: 15.7, maxLng: 120.7, maxLat: 16.5 });
+    expect(PROVINCE_BBOX).toEqual({ minLng: 119.7, minLat: 15.6, maxLng: 120.95, maxLat: 16.5 });
   });
 });
 

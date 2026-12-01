@@ -11,33 +11,45 @@ export default function Saved(){
   }
   useEffect(() => {
     if (!user) return;
+    let alive = true;
     setAuthError('');
     try { flushOutbox(user).catch(() => {}); } catch {}
     function onOnline(){ try { flushOutbox(user).catch(() => {}); } catch {} }
     window.addEventListener('online', onOnline);
     if (tab === 'favorites') {
       listFavorites(user).then(({ data, error }) => {
-        if (error && isAuthError(error)) setAuthError('Session expired — log in again.');
+        if (!alive) return;
+        if (error && isAuthError(error)) setAuthError('Session expired. Log in again.');
         else setRows(data || []);
+      }).catch(err => {
+        if (alive && isAuthError(err)) setAuthError('Session expired. Log in again.');
       });
     } else if (tab === 'history') {
       listHistory(user).then(
-        rows => setRows(rows || []),
-        err => { if (isAuthError(err)) setAuthError('Session expired — log in again.'); }
+        rows => { if (alive) setRows(rows || []); },
+        err => { if (alive && isAuthError(err)) setAuthError('Session expired. Log in again.'); }
       );
     } else {
       setRows([]);
     }
-    return () => window.removeEventListener('online', onOnline);
+    return () => {
+      alive = false;
+      window.removeEventListener('online', onOnline);
+    };
   }, [user, tab]);
-  if (!loading && !user) return <p data-testid="saved-login">Sign in to view saved places.</p>;
+  if (loading) return <p data-testid="saved-loading">Loading...</p>;
+  if (!user) return <p data-testid="saved-login">Sign in to view saved places.</p>;
   if (authError) return <p data-testid="notice">{authError}</p>;
   async function importLocal(){
+    const prefix = 'lakbai-reviews:';
+    const keys = [];
     for (let i = 0; i < localStorage.length; i++) {
       const k = localStorage.key(i);
-      if (!k || !k.startsWith('lakbai-reviews:')) continue;
-      const placeId = k.split(':')[1];
-      if (localStorage.getItem('lakbai-imported:' + placeId)) continue;
+      if (k && k.startsWith(prefix)) keys.push(k);
+    }
+    for (const k of keys) {
+      const placeId = k.slice(prefix.length);
+      if (!placeId || localStorage.getItem('lakbai-imported:' + placeId)) continue;
       let items = [];
       try {
         const v = JSON.parse(localStorage.getItem(k));

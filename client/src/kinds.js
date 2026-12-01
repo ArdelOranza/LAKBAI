@@ -8,13 +8,13 @@
  * must read all of them the same way, or a restaurant can be a pin but not a
  * Dining row. `kindsOf` maps each place to the chips it honestly answers.
  *
- * A place may answer more than one chip — a beach resort is both a hotel and a
+ * A place may answer more than one chip: a beach resort is both a hotel and a
  * beach. A place that answers none is "other", which is what the Others chip
  * shows (it is never a copy of All).
  */
-const HOTEL = /hotel|resort|inn\b|lodge|hostel|guesthouse|guest house|villa|suites?|apartment|condo|homestay|pension|staycation|\bstay\b/i;
-const RESTAURANT = /restaurant|restobar|food|cafe|café|coffee|grill|dining|diner|eatery|kitchen|kainan|carinderia|bakery|bakeshop|milk tea|buffet|fast ?food|culinary|pizza|pasta|sushi|ramen|bbq|barbecue|korean|japanese|italian|asian|cuisine/i;
-const BEACH = /beach|coast|island|cove|sandbar|shore|seaside/i;
+const HOTEL = /hotel|resort|\binns?\b|lodge|hostel|guesthouse|guest house|\bvillas?\b|suites?|apartment|condo|homestay|pension|staycation|\bstay\b/i;
+const RESTAURANT = /restaurant|restobar|food|caf[eé]|coffee|grill|dining|diner|eatery|kitchen|kainan|carinderia|bakery|bakeshop|milk tea|buffet|fast ?food|culinary|pizza|pasta|sushi|ramen|bbq|barbecue|(?:korean|japanese|italian|asian)\s+(?:food|dining|restaurant|grill|bbq|barbecue|cuisine|kitchen|eatery|bistro|buffet|noodles?)|cuisine/i;
+const BEACH = /beach|coast|island|\bcoves?\b|sandbar|shore|seaside/i;
 const CHURCH = /church|parish|basilica|cathedral|chapel|shrine|religious|pilgrimage/i;
 
 const RULES = [

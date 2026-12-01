@@ -32,6 +32,8 @@ const mocks = vi.hoisted(() => ({
 vi.mock('./api.js', () => ({
   getToken: () => 't',
   setToken: () => {},
+  clearToken: () => {},
+  onUnauthorized: () => () => {},
   api: {
     list: mocks.list, update: mocks.update, create: vi.fn(), remove: vi.fn(), findPhoto: vi.fn(),
     places: mocks.places, setPhotos: mocks.setPhotos,
@@ -69,11 +71,12 @@ describe('admin app', () => {
     const row = h.container.querySelector('[data-testid="row"]');
     await React.act(async () => { row.dispatchEvent(new window.MouseEvent('click', { bubbles: true })); });
     const name = h.container.querySelector('[data-testid="f-name"]');
-    name.value = 'Patar Beach (edited)';
-    name.dispatchEvent(new window.Event('input', { bubbles: true }));
+    await React.act(async () => { type(name, 'Patar Beach (edited)'); });
     await React.act(async () => { h.container.querySelector('[data-testid="save"]').dispatchEvent(new window.MouseEvent('click', { bubbles: true })); });
     expect(mocks.update).toHaveBeenCalledTimes(1);
-    expect(mocks.update.mock.calls[0][0]).toBe('patar-beach-bolinao');
+    expect(mocks.update).toHaveBeenCalledWith('patar-beach-bolinao', expect.objectContaining({
+      name: 'Patar Beach (edited)',
+    }));
     await h.unmount();
   });
 

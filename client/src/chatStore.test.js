@@ -149,8 +149,9 @@ describe('saveThread', () => {
 
 describe('listThreads', () => {
   it('merges the account history with the local mirror, newest first', async () => {
+    const newerCloudTs = new Date(Date.now() + 60_000).toISOString();
     state.remote = [
-      { id: 'cloud-9', title: 'From another device', messages: [{ id: 'a', role: 'user', text: 'x' }], updated_at: '2026-02-01T00:00:00.000Z' },
+      { id: 'cloud-9', title: 'From another device', messages: [{ id: 'a', role: 'user', text: 'x' }], updated_at: newerCloudTs },
     ];
     await saveThread(USER, {
       id: 'local-4',

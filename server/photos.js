@@ -101,6 +101,8 @@ const REGION = new Set([
   'ilocos region', 'central luzon'
 ]);
 
+const inflight = new Map();
+
 /** The town to pair with a place name in a Commons search query.
  *  "Lingayen, 2401, Philippines" used to yield "2401" — the postcode — and
  *  "intitle:lingayen beach 2401" matches nothing. Plus codes are worse: the
@@ -177,9 +179,11 @@ function tokens(s){
  *  nothing. The feature noun and the town stay plain so recall stays wide. */
 function searchFor(name, hint){
   const seg = primaryName(name);
-  const all = tokens(seg);
-  const distinctive = [...new Set(all.filter(t => !DESCRIPTOR.has(t) && !FEATURE.has(t)))];
-  const feature = all.find(t => FEATURE.has(t));
+  const all = searchWords(seg);
+  const isDescriptor = w => DESCRIPTOR.has(w) || DESCRIPTOR.has(w.replace(/s$/, ''));
+  const isFeature = w => FEATURE.has(w) || FEATURE.has(w.replace(/s$/, ''));
+  const distinctive = [...new Set(all.filter(w => !isDescriptor(w) && !isFeature(w)))];
+  const feature = all.find(isFeature);
   const town = String(hint || '').trim();
   const q = [...distinctive.map(w => 'intitle:' + w), feature, town].filter(Boolean).join(' ');
   return q || town;
@@ -301,9 +305,12 @@ async function commons(fetcher, params){
     action: 'query', prop: 'pageimages', pithumbsize: '600',
     format: 'json', origin: '*', ...params
   });
-  const r = await fetcher(url, { headers: { 'User-Agent': 'Lakbai/1.0 (Pangasinan travel MVP; https://lakbai-app.onrender.com)' } });
+  const r = await fetcher(url, {
+    headers: { 'User-Agent': 'Lakbai/1.0 (Pangasinan travel MVP; https://lakbai-app.onrender.com)' },
+    signal: AbortSignal.timeout(5000),
+  });
   if (r.status === 429) { const e = new Error('Wikimedia rate limited (429)'); e.status = 429; throw e; }
-  if (!r.ok) return null;
+  if (!r.ok) { const e = new Error('Wikimedia error ' + r.status); e.status = r.status; throw e; }
   return r.json();
 }
 
@@ -321,17 +328,27 @@ async function findBySearch(fetcher, name, hint){
 }
 
 /** Run a lookup through the caller's cache, if given. A hit and a miss are both
- *  cached; a rate limit is not, so a 429 is retried next time instead of being
- *  remembered as "no photo". */
+ *  cached; a rate limit or upstream error is not, so transient failures are
+ *  retried next time instead of being remembered as "no photo". */
 async function cachedLookup(name, hint, deps, lookup){
   const key = photoCacheKey({ name, hint });
   if (deps.cache){
     const hit = deps.cache.get(key);
     if (hit !== undefined) return hit.value;
   }
-  const found = await lookup();
-  if (deps.cache) deps.cache.set(key, found);
-  return found;
+  const pending = inflight.get(key);
+  if (pending) return pending;
+  const req = Promise.resolve()
+    .then(lookup)
+    .then(found => {
+      if (deps.cache) deps.cache.set(key, found);
+      return found;
+    })
+    .finally(() => {
+      if (inflight.get(key) === req) inflight.delete(key);
+    });
+  inflight.set(key, req);
+  return req;
 }
 
 /** Commons-only lookup with strict title matching (used to build the

@@ -26,19 +26,28 @@ async function failureFor(label, r){
 /**
  * One non-streaming chat completion. Throws on a missing key, a non-2xx
  * response (carrying `retryAfterMs` when the provider named a window) and on
- * empty content — callers must not parse an empty string.
+ * empty content - callers must not parse an empty string.
  */
 async function openAiChat({
   endpoint, key, model, system, payload,
   maxTokens = DEFAULT_MAX_TOKENS, label = 'Model',
-  missingKeyMessage, timeoutMs = 30000,
+  missingKeyMessage, timeoutMs = 30000, signal,
 }){
   if (!key) throw Object.assign(new Error(missingKeyMessage || ('Missing ' + label + ' key')), { status: 503 });
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(new Error(label + ' request timed out')), timeoutMs);
-  let r;
+  let timedOut = false;
+  const timeoutErr = () => Object.assign(new Error(label + ' request timed out'), { status: 504 });
+  const timer = setTimeout(() => {
+    timedOut = true;
+    controller.abort(timeoutErr());
+  }, timeoutMs);
+  const onAbort = () => controller.abort((signal && signal.reason) || new Error(label + ' request aborted'));
+  if (signal) {
+    if (signal.aborted) onAbort();
+    else signal.addEventListener('abort', onAbort, { once: true });
+  }
   try {
-    r = await fetch(endpoint, {
+    const r = await fetch(endpoint, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + key },
       body: JSON.stringify({
@@ -53,16 +62,21 @@ async function openAiChat({
       }),
       signal: controller.signal,
     });
+    if (!r.ok) await failureFor(label, r);
+    const data = await r.json();
+    const content = data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content;
+    if (typeof content !== 'string' || !content.trim()) {
+      throw Object.assign(new Error(label + ' returned empty content'), { status: 502 });
+    }
+    return content;
+  } catch (e) {
+    if (timedOut || (e && e.status === 504)) throw timeoutErr();
+    if (e && e.name === 'AbortError' && !(signal && signal.aborted)) throw timeoutErr();
+    throw e;
   } finally {
     clearTimeout(timer);
+    if (signal) signal.removeEventListener('abort', onAbort);
   }
-  if (!r.ok) await failureFor(label, r);
-  const data = await r.json();
-  const content = data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content;
-  if (typeof content !== 'string' || !content.trim()) {
-    throw Object.assign(new Error(label + ' returned empty content'), { status: 502 });
-  }
-  return content;
 }
 
 module.exports = { openAiChat, retryAfterMsOf, DEFAULT_MAX_TOKENS };

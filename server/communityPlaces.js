@@ -12,6 +12,7 @@
 // The store takes an injected `fetch`, so the exact PostgREST and Storage calls
 // are testable without a database.
 const TTL_MS = 60 * 1000;
+const FETCH_TIMEOUT_MS = 10000;
 const PRIVATE_BUCKET = 'place-submissions';
 const PUBLIC_BUCKET = 'place-photos';
 const SIGNED_URL_SECONDS = 60;
@@ -49,10 +50,14 @@ function ownedPhotoPath(row){
   return p;
 }
 
+const parseCoord = v => (v === null || v === undefined || v === '' ? NaN : Number(v));
+
 /** A stored row as the spot shape the map, search and admin already render. */
 function toSpot(row){
   const photo = row.photo || null;
   const categories = Array.isArray(row.categories) ? row.categories.slice() : [];
+  const lng = parseCoord(row.lng);
+  const lat = parseCoord(row.lat);
   return {
     id: 'community-' + row.id,
     name: row.name,
@@ -61,11 +66,11 @@ function toSpot(row){
     district: row.barangay || '',
     categories,
     blurb: row.note || '',
-    lng: Number(row.lng),
-    lat: Number(row.lat),
+    lng: Number.isFinite(lng) ? lng : null,
+    lat: Number.isFinite(lat) ? lat : null,
     photos: photo ? [photo] : [],
     photo,
-    photoSource: 'community',
+    photoSource: photo ? 'community' : 'mapbox',
     community: true,
     hours: row.hours || null,
     price: row.price || null,
@@ -74,6 +79,8 @@ function toSpot(row){
 
 function createStore({ fetch = globalThis.fetch, config = envConfig(), now = () => new Date().toISOString(), ttlMs = TTL_MS } = {}){
   let cache = { at: 0, spots: null };
+  let inflight = null;
+  let generation = 0;
   const emails = new Map();
 
   function authHeaders(extra){
@@ -100,7 +107,12 @@ function createStore({ fetch = globalThis.fetch, config = envConfig(), now = () 
     requireConfig();
     const url = config.url + '/rest/v1/' + path + (params ? '?' + params : '');
     const headers = authHeaders({ 'Content-Type': 'application/json', ...(prefer ? { Prefer: prefer } : {}) });
-    const res = await fetch(url, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+    const res = await fetch(url, {
+      method,
+      headers,
+      body: body === undefined ? undefined : JSON.stringify(body),
+      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+    });
     const data = await readBody(res);
     if (!res.ok) throw fail(res.status, data);
     return data;
@@ -112,13 +124,18 @@ function createStore({ fetch = globalThis.fetch, config = envConfig(), now = () 
       method,
       headers: authHeaders(body === undefined ? {} : { 'Content-Type': 'application/json' }),
       body: body === undefined ? undefined : JSON.stringify(body),
+      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
     });
     const data = await readBody(res);
     if (!res.ok) throw fail(res.status, data);
     return data;
   }
 
-  function invalidate(){ cache = { at: 0, spots: null }; }
+  function invalidate(){
+    generation++;
+    cache = { at: 0, spots: null };
+    inflight = null;
+  }
 
   async function fetchRow(id){
     const rows = await rest('place_submissions', { params: 'id=eq.' + encodeURIComponent(id) + '&select=*' });
@@ -145,7 +162,10 @@ function createStore({ fetch = globalThis.fetch, config = envConfig(), now = () 
     if (emails.has(userId)) return emails.get(userId);
     let email = null;
     try {
-      const res = await fetch(config.url + '/auth/v1/admin/users/' + encodeURIComponent(userId), { headers: authHeaders() });
+      const res = await fetch(config.url + '/auth/v1/admin/users/' + encodeURIComponent(userId), {
+        headers: authHeaders(),
+        signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+      });
       const data = await readBody(res);
       if (res.ok && data && data.email) email = data.email;
     } catch { /* the queue still lists the row without a name */ }
@@ -157,10 +177,19 @@ function createStore({ fetch = globalThis.fetch, config = envConfig(), now = () 
   async function approvedSpots(){
     if (!config) return [];
     if (cache.spots && Date.now() - cache.at < ttlMs) return cache.spots;
-    const rows = await rest('place_submissions', { params: 'select=*&status=eq.approved&order=created_at.desc' });
-    const spots = (Array.isArray(rows) ? rows : []).map(toSpot);
-    cache = { at: Date.now(), spots };
-    return spots;
+    if (inflight) return inflight;
+    const gen = generation;
+    const req = rest('place_submissions', { params: 'select=*&status=eq.approved&order=created_at.desc' })
+      .then(rows => {
+        const spots = (Array.isArray(rows) ? rows : []).map(toSpot);
+        if (generation === gen) cache = { at: Date.now(), spots };
+        return spots;
+      })
+      .finally(() => {
+        if (inflight === req) inflight = null;
+      });
+    inflight = req;
+    return req;
   }
 
   /** Pending rows for the admin queue, with the submitter's email when we can read it. */
@@ -207,6 +236,7 @@ function createStore({ fetch = globalThis.fetch, config = envConfig(), now = () 
     if (updated.photo_path){
       try { updated.photo = await promotePhoto(updated); }
       catch { updated.photo = null; }
+      invalidate();
     }
     return updated;
   }

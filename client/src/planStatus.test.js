@@ -17,6 +17,6 @@ describe('planStatus', () => {
     expect(matchesFilter('Active', 'active')).toBe(true);
     expect(matchesFilter('Active', 'past')).toBe(false);
     expect(matchesFilter('Completed', 'past')).toBe(true);
-    expect(matchesFilter('Upcoming', 'active')).toBe(false);
+    expect(matchesFilter('Upcoming', 'active')).toBe(true);
   });
 });

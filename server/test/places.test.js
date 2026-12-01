@@ -7,7 +7,7 @@ test('inBox accepts Alaminos, rejects Boracay', () => {
   assert.equal(inBox(120.58, 11.97), false);
 });
 test('bbox constant matches locked scope', () => {
-  assert.equal(PANGASINAN_BBOX, '119.7,15.7,120.7,16.5');
+  assert.equal(PANGASINAN_BBOX, '119.7,15.6,120.95,16.5');
   assert.deepEqual(DEFAULT_CENTER, [120.23, 16.03]);
 });
 test('searchPlaces locks bbox and country, dedupes', async () => {
@@ -25,7 +25,7 @@ test('searchPlaces locks bbox and country, dedupes', async () => {
     const out = await searchPlaces('beach', null);
     assert.equal(out.length, 1);
     assert.equal(out[0].name, 'Patar Beach');
-    assert.ok(url.includes('bbox=119.7%2C15.7%2C120.7%2C16.5') || url.includes('bbox=119.7,15.7,120.7,16.5'));
+    assert.ok(url.includes('bbox=119.7%2C15.6%2C120.95%2C16.5') || url.includes('bbox=119.7,15.6,120.95,16.5'));
     assert.ok(url.includes('country=PH'));
   } finally {
     global.fetch = realFetch;

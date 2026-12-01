@@ -10,7 +10,8 @@
 // carries a place the map cannot show is the same desync in the other direction.
 // Payloads are projected to the card shape (no full review lists / scrape
 // provenance) so a ~350-place catalogue stays small enough to cache on-device.
-const { allEntries, photoFields } = require('./dataset.js');
+const { allEntries, photoFields, normalizedName, canonicalTown } = require('./dataset.js');
+const adminPhotos = require('./adminPhotos.js');
 const spotList = require('./spotList.js');
 
 // `Number(null)` is 0, so a blank coordinate must be rejected before coercion —
@@ -22,6 +23,10 @@ const hasPoint = p => Boolean(p) && Number.isFinite(num(p.lat)) && Number.isFini
 function ratingOf(value){
   const n = Number(value);
   return Number.isFinite(n) && n > 0 && n <= 5 ? n : null;
+}
+
+function placeKey(p){
+  return `${normalizedName(p && p.name)}|${canonicalTown(p && p.town)}`;
 }
 
 function leanSpot(s){
@@ -67,12 +72,17 @@ function leanEntry(e){
 
 function buildCatalogue({ curated = [], dataset = [] } = {}){
   const spots = (Array.isArray(curated) ? curated : []).filter(hasPoint).map(leanSpot);
-  const rows = (Array.isArray(dataset) ? dataset : []).filter(hasPoint).map(leanEntry);
+  const curatedKeys = new Set(spots.map(placeKey));
+  const rows = (Array.isArray(dataset) ? dataset : [])
+    .filter(hasPoint)
+    .filter(e => !curatedKeys.has(placeKey(e)))
+    .map(leanEntry);
   return [...spots, ...rows];
 }
 
 /** The live union: curated + admin + approved community, then the dataset. */
 async function fullCatalogue(){
+  await adminPhotos.ready().catch(() => {});
   const curated = await spotList.listSpots();
   return buildCatalogue({ curated, dataset: allEntries() });
 }

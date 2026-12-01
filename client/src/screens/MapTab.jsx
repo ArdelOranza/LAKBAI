@@ -54,7 +54,7 @@ function PinMark({ photo, bubble }){
   if (bubble){
     return (
       <span className={'pin-bubble' + (photo ? ' has-photo' : '')} aria-hidden="true">
-        {!photo && <span className="pin-core"/>}
+        <span className="pin-core"/>
         {photo && (
           <img
             className="pin-photo"
@@ -75,7 +75,7 @@ function PinMark({ photo, bubble }){
         <path d="M12 0C5.373 0 0 5.373 0 12c0 8 12 20 12 20s12-12 12-20C24 5.373 18.627 0 12 0Z"/>
       </svg>
       <span className="pin-face">
-        {!photo && <span className="pin-core"/>}
+        <span className="pin-core"/>
         {photo && (
           <img
             className="pin-photo"
@@ -150,8 +150,11 @@ export default function MapTab({ coords, push, showToast, user, setTab, openDire
   const [busy, setBusy] = useState(false);
   // A real GPS fix has arrived — until then coords are the Pangasinan fallback,
   // which must not be shown as "You are here" or used to filter pins.
-  const hasFix = !(coords.lng === FALLBACK_CENTER.lng && coords.lat === FALLBACK_CENTER.lat);
-  const [viewport, setViewport] = useState({ center: [coords.lng, coords.lat], zoom: RADIUS_ZOOM[5] });
+  const validCoords = Boolean(coords && Number.isFinite(coords.lng) && Number.isFinite(coords.lat));
+  const hasFix = validCoords && !(coords.lng === FALLBACK_CENTER.lng && coords.lat === FALLBACK_CENTER.lat);
+  const safeLng = validCoords ? coords.lng : FALLBACK_CENTER.lng;
+  const safeLat = validCoords ? coords.lat : FALLBACK_CENTER.lat;
+  const [viewport, setViewport] = useState({ center: [safeLng, safeLat], zoom: RADIUS_ZOOM[5] });
   const [centeredOnFix, setCenteredOnFix] = useState(false);
   const [following, setFollowing] = useState(false);
   // While the traveler pans, the map is the source of truth: only crossing the
@@ -167,6 +170,7 @@ export default function MapTab({ coords, push, showToast, user, setTab, openDire
   const categoryRowRef = useRef(null);
   const distanceRowRef = useRef(null);
   const declutterTimer = useRef(0);
+  const hadSelectedRef = useRef(false);
 
   function markDetail(on){
     if (detailedRef.current === on) return;
@@ -201,7 +205,6 @@ export default function MapTab({ coords, push, showToast, user, setTab, openDire
   function pickRadius(km){
     setRadius(km);
     const zoom = km == null ? ALL_ZOOM : RADIUS_ZOOM[km];
-    markDetail(zoom >= PIN_DETAIL_ZOOM);
     moveTo(viewRef.current.center, zoom);
   }
 
@@ -215,6 +218,19 @@ export default function MapTab({ coords, push, showToast, user, setTab, openDire
     map.easeTo({ center: [spot.lng, spot.lat], padding: { top: 0, bottom, left: 0, right: 0 }, duration: 520, easing: easeOut });
   }
 
+  // Reset bottom padding whenever the spot sheet closes (popup close, filter,
+  // radius, FAB, or spot leaving the visible set).
+  useEffect(() => {
+    if (selectedSpot) {
+      hadSelectedRef.current = true;
+      return;
+    }
+    if (hadSelectedRef.current) {
+      hadSelectedRef.current = false;
+      mapRef.current?.easeTo?.({ padding: { top: 0, bottom: 0, left: 0, right: 0 }, duration: 240 });
+    }
+  }, [selectedSpot]);
+
   // First real GPS fix re-centres. Later fixes only move the view when the
   // user is in "following" mode (tapped Locate) — otherwise the map feels
   // drunk on every GPS jitter step.
@@ -222,11 +238,11 @@ export default function MapTab({ coords, push, showToast, user, setTab, openDire
     if (!hasFix || centeredOnFix) return;
     moveTo([coords.lng, coords.lat], viewRef.current.zoom);
     setCenteredOnFix(true);
-  }, [hasFix, centeredOnFix, coords.lng, coords.lat]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [hasFix, centeredOnFix, coords?.lng, coords?.lat]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!hasFix || !following) return;
     moveTo([coords.lng, coords.lat], viewRef.current.zoom);
-  }, [coords.lng, coords.lat, hasFix, following]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [coords?.lng, coords?.lat, hasFix, following]); // eslint-disable-line react-hooks/exhaustive-deps
 
   function locateMe(){
     const asked = requestFix?.();
@@ -237,7 +253,6 @@ export default function MapTab({ coords, push, showToast, user, setTab, openDire
       showToast('Finding your location…');
       return;
     }
-    markDetail(14 >= PIN_DETAIL_ZOOM);
     moveTo([coords.lng, coords.lat], 14);
     setCenteredOnFix(true);
     setFollowing(true);
@@ -272,11 +287,14 @@ export default function MapTab({ coords, push, showToast, user, setTab, openDire
   // leaves the visible set (the effect below), not on every coordinate tick.
   useEffect(() => { setSelectedSpot(null); }, [filter, radius]);
 
-  const withinRadius = place => radius == null || !hasFix || !Number.isFinite(place.lng) || !Number.isFinite(place.lat)
-    || haversineKm(coords.lng, coords.lat, place.lng, place.lat) <= radius;
+  const withinRadius = place => {
+    if (radius == null || !hasFix || !Number.isFinite(place.lng) || !Number.isFinite(place.lat)) return true;
+    const km = haversineKm(coords.lng, coords.lat, place.lng, place.lat);
+    return km == null || km <= radius;
+  };
   // Places without coordinates can't be pinned — drop them, never render an
   // invalid marker.
-  const filtered = useMemo(() => places.filter(p => Number.isFinite(p.lng) && Number.isFinite(p.lat) && matches(p, filter) && withinRadius(p)), [places, filter, radius, hasFix, coords.lng, coords.lat]); // eslint-disable-line react-hooks/exhaustive-deps
+  const filtered = useMemo(() => places.filter(p => Number.isFinite(p.lng) && Number.isFinite(p.lat) && matches(p, filter) && withinRadius(p)), [places, filter, radius, hasFix, coords?.lng, coords?.lat]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // U14-B: Mapbox-discovered places (from SearchResults) join the live map,
   // visibly distinct, under the same radius and chip filters.
@@ -286,7 +304,7 @@ export default function MapTab({ coords, push, showToast, user, setTab, openDire
   }, []); // eslint-disable-line react-hooks/exhaustive-deps — session snapshot per mount
   const filteredDiscover = useMemo(() =>
     discovered.filter(p => Number.isFinite(p.lng) && Number.isFinite(p.lat) && matches(p, filter) && withinRadius(p)),
-  [discovered, filter, radius, hasFix, coords.lng, coords.lat]); // eslint-disable-line react-hooks/exhaustive-deps
+  [discovered, filter, radius, hasFix, coords?.lng, coords?.lat]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // One pin per place. The catalogue already reconciles the curated spots with
   // the dataset (that is the whole point of the union), but a Mapbox discovery
@@ -315,7 +333,7 @@ export default function MapTab({ coords, push, showToast, user, setTab, openDire
         viewport={viewport}
         onViewportChange={onViewChange}
         onUserPan={() => setFollowing(false)}
-        center={[coords.lng, coords.lat]}
+        center={[safeLng, safeLat]}
         zoom={radius == null ? ALL_ZOOM : RADIUS_ZOOM[radius]}
         theme="light"
         className="absolute inset-0"
@@ -385,18 +403,21 @@ export default function MapTab({ coords, push, showToast, user, setTab, openDire
         <div className="map-chips" data-row="distance" ref={distanceRowRef}>
           {RADII.map(([km, label]) => <Chip key={String(km)} active={radius === km} onClick={() => pickRadius(km)} testid={'radius-' + (km == null ? 'all' : km)}>{label}</Chip>)}
         </div>
+        {busy && <div style={{ justifySelf:'start' }}><span className="shimmer chip" style={{ background:'#fff' }}>Loading nearby…</span></div>}
+        {!busy && !shown.spots.length && !shown.discover.length && (
+          <div style={{ display:'grid', gap:6, justifyItems:'start' }}>
+            <span className="chip" style={{ background:'#fff' }}>No stops here yet — widen the radius.</span>
+            <button type="button" data-testid="add-place-link" onClick={() => setAddOpen(true)} style={{ background:'none', border:'none', padding:'2px 4px', fontSize:12.5, fontWeight:600, color:'var(--primary)' }}>
+              Can't find it? Add a missing place
+            </button>
+          </div>
+        )}
+        {!busy && (shown.spots.length + shown.discover.length) > 0 && (
+          <div style={{ justifySelf:'start' }}>
+            <span className="chip" style={{ background:'#fff' }}>{shown.spots.length + shown.discover.length} place{(shown.spots.length + shown.discover.length) === 1 ? '' : 's'}{filter === 'All' ? '' : ' · ' + filter.toLowerCase()}</span>
+          </div>
+        )}
       </div>
-
-      {busy && <div style={{ position:'absolute', top:142, left:12, zIndex:20 }}><span className="shimmer chip" style={{ background:'#fff' }}>Loading nearby…</span></div>}
-      {!busy && !shown.spots.length && !shown.discover.length && (
-        <div style={{ position:'absolute', top:142, left:12, right:12, zIndex:20, display:'grid', gap:6, justifyItems:'start' }}>
-          <span className="chip" style={{ background:'#fff' }}>No stops here yet — widen the radius.</span>
-          <button type="button" data-testid="add-place-link" onClick={() => setAddOpen(true)} style={{ background:'none', border:'none', padding:'2px 4px', fontSize:12.5, fontWeight:600, color:'var(--primary)' }}>
-            Can't find it? Add a missing place
-          </button>
-        </div>
-      )}
-      {!busy && shown.spots.length > 0 && !shown.discover.length && <div style={{ position:'absolute', top:142, left:12, zIndex:20 }}><span className="chip" style={{ background:'#fff' }}>{shown.spots.length} place{shown.spots.length === 1 ? '' : 's'}{filter === 'All' ? '' : ' · ' + filter.toLowerCase()}</span></div>}
 
       <button
         type="button"
@@ -404,7 +425,7 @@ export default function MapTab({ coords, push, showToast, user, setTab, openDire
         aria-label="Locate me"
         title={hasFix ? 'Centre on my location' : 'Waiting for GPS…'}
         onClick={locateMe}
-        style={{ position:'absolute', right:12, bottom:78, zIndex:20, width:46, height:46, borderRadius:'50%', border:'1px solid #EDF1F7', background:'#fff', color:'var(--primary)', display:'grid', placeItems:'center', boxShadow:'0 10px 24px -12px rgba(15,23,42,.45)', padding:0 }}
+        style={{ position:'absolute', right:12, bottom:'calc(78px + var(--safe-bottom))', zIndex:20, width:46, height:46, borderRadius:'50%', border:'1px solid #EDF1F7', background:'#fff', color:'var(--primary)', display:'grid', placeItems:'center', boxShadow:'0 10px 24px -12px rgba(15,23,42,.45)', padding:0 }}
       >
         <LocateFixed size={20}/>
       </button>
@@ -420,8 +441,8 @@ export default function MapTab({ coords, push, showToast, user, setTab, openDire
         <MapPinPlus size={22}/>
       </button>
 
-      {selectedSpot && <SpotPopup spot={selectedSpot} coords={coords} pop={() => setSelectedSpot(null)} push={push} setTab={setTab} showToast={showToast} user={user} openDirections={openDirections} />}
-      {addOpen && <AddPlace coords={coords} hasFix={hasFix} pop={() => setAddOpen(false)} showToast={showToast} user={user} />}
+      {selectedSpot && <SpotPopup key={selectedSpot.id} spot={selectedSpot} coords={coords} pop={() => setSelectedSpot(null)} push={push} setTab={setTab} showToast={showToast} user={user} openDirections={openDirections} />}
+      {addOpen && <AddPlace coords={coords} hasFix={hasFix} requestFix={requestFix} pop={() => setAddOpen(false)} showToast={showToast} user={user} />}
     </div>
   );
 }

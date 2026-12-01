@@ -29,13 +29,13 @@ export function useAutoToast(ms = 4000){
 export function Toast({ toast, onClose }){
   if (!toast) return null;
   return (
-    <div role="status" data-testid="toast" className={'toast ' + (toast.kind || '')}>
+    <div role={toast.kind === 'error' ? 'alert' : 'status'} data-testid="toast" className={'toast ' + (toast.kind || '')}>
       <span className="tick">{toast.kind === 'error' ? <AlertCircle size={16}/> : <Check size={16}/>}</span>
       <span style={{ flex:1 }}>
         <b>{toast.text}</b>
         {toast.detail && <div style={{ color:'var(--muted-ink)' }}>{toast.detail}</div>}
       </span>
-      <button onClick={onClose} aria-label="Dismiss"><X size={16}/></button>
+      <button type="button" onClick={onClose} aria-label="Dismiss"><X size={16}/></button>
     </div>
   );
 }
@@ -56,7 +56,7 @@ export function TabBar({ tab, onTab }){
 }
 
 export function Chip({ active, onClick, children, testid, flat }){
-  return <button type="button" data-testid={testid} className={'chip' + (flat ? ' chip-flat' : '') + (active ? ' active' : '')} onClick={onClick}>{children}</button>;
+  return <button type="button" data-testid={testid} aria-pressed={Boolean(active)} className={'chip' + (flat ? ' chip-flat' : '') + (active ? ' active' : '')} onClick={onClick}>{children}</button>;
 }
 export function PrimaryBtn({ children, onClick, wide, disabled, testid }){
   return <button type="button" data-testid={testid} className={'primary-btn' + (wide ? ' wide' : '')} onClick={onClick} disabled={disabled}>{children}</button>;

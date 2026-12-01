@@ -356,14 +356,14 @@ test('a named town narrows the results to that town', () => {
   assert.ok(out.every(e => e.town === 'Manaoag'));
 });
 
-test('admin restaurant photos reach dataset entries immediately', () => {
+test('admin restaurant photos reach dataset entries immediately', async () => {
   const before = allEntries().find(e => e.id === 'conrads');
   assert.deepEqual(before.photos, []);
-  setPhotos('conrads', ['https://example.com/conrad.jpg', 'https://example.com/conrad-2.jpg']);
+  await setPhotos('conrads', ['https://example.com/conrad.jpg', 'https://example.com/conrad-2.jpg']);
   const after = allEntries().find(e => e.id === 'conrads');
   assert.deepEqual(after.photos, ['https://example.com/conrad.jpg', 'https://example.com/conrad-2.jpg']);
   // clearing brings the dataset back to its own (empty) list
-  setPhotos('conrads', []);
+  await setPhotos('conrads', []);
   assert.deepEqual(allEntries().find(e => e.id === 'conrads').photos, []);
 });
 
@@ -494,15 +494,15 @@ test('scraped image URLs are not place photos', () => {
   assert.deepEqual(out.map(e => e.photos), [[], [], []]);
 });
 
-test('the admin photo map still supplies a real photo', () => {
+test('the admin photo map still supplies a real photo', async () => {
   // The dataset itself carries no scraped images any more, so the admin overlay
   // is the one hand-curated photo source that reaches a card unchanged.
   const WIKI = 'https://upload.wikimedia.org/wikipedia/commons/thumb/a/ab/Beach.jpg/960px-Beach.jpg';
-  setPhotos('conrads', [WIKI]);
+  await setPhotos('conrads', [WIKI]);
   try {
     const entry = allEntries().find(e => e.id === 'conrads');
     assert.deepEqual(entry.photos, [WIKI]);
   } finally {
-    setPhotos('conrads', []);
+    await setPhotos('conrads', []);
   }
 });

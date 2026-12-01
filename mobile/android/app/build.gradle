@@ -1,6 +1,6 @@
 apply plugin: 'com.android.application'
 
-// Local signing material: mobile/keystore.properties + the .jks it points at.
+// Local signing material: mobile/android/keystore.properties + the .jks it points at.
 // Both are gitignored. Without them a release build stays unsigned.
 def keystoreProperties = new Properties()
 def keystorePropertiesFile = rootProject.file('keystore.properties')

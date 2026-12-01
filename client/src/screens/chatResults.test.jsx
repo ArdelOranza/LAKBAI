@@ -31,7 +31,7 @@ vi.mock('../store.js', () => ({
 vi.mock('../spots.js', () => ({ fetchSpots: vi.fn(async () => []) }));
 
 import ChatTab from './ChatTab.jsx';
-import { latestThread } from '../chatStore.js';
+import { listThreads } from '../chatStore.js';
 import { chat } from '../api.js';
 import { fetchSpots } from '../spots.js';
 
@@ -160,7 +160,8 @@ describe('chat result sheet', () => {
     container.remove();
   });
 
-  it('guides from a chat card inside the app instead of opening Google Maps', async () => {    const openDirections = vi.fn();
+  it('guides from a chat card inside the app instead of opening Google Maps', async () => {
+    const openDirections = vi.fn();
     const { container, root } = await mountChat({ openDirections });
     await ask(container);
 
@@ -176,7 +177,7 @@ describe('chat result sheet', () => {
   });
 
   it('renders a saved thread from before the change with the same sheet', async () => {
-    latestThread.mockResolvedValueOnce({
+    listThreads.mockResolvedValueOnce([{
       id: 't-old',
       created_at: new Date().toISOString(),
       messages: [
@@ -188,7 +189,7 @@ describe('chat result sheet', () => {
           more: ['Bolinao Falls — Bolinao', 'Cape Bolinao Lighthouse — Bolinao'],
         },
       ],
-    });
+    }]);
 
     const { container, root } = await mountChat();
 

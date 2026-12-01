@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react';
 import {
   ArrowLeft, Share2, Heart, Camera, MapPin, Star, Navigation, CirclePlus, CircleCheck,
-  Clock, CircleParking, Waves, UtensilsCrossed, Music, Mountain, Landmark, User,
+  Clock, Waves, UtensilsCrossed, Music, Mountain, Landmark, User,
 } from 'lucide-react';
-import { saveFavorite, removeFavorite, listFavorites, listPlaceReviews } from '../store.js';
+import { saveFavorite, removeFavorite, listFavorites, listPlaceReviews, postReview } from '../store.js';
 import { placeImage, mapboxToken } from '../staticMap.js';
 import { useAuth } from '../AuthContext.jsx';
 import { dateRange, bannerDate } from '../festival.js';
@@ -24,6 +24,7 @@ const iconFor = text => (CAT_ICON.find(([re]) => re.test(text)) || [null, MapPin
 const isFree = fees => fees === 0 || /free|none|no fee|₱?0\b/i.test(String(fees ?? ''));
 const MONTHS = ['JAN','FEB','MAR','APR','MAY','JUN','JUL','AUG','SEP','OCT','NOV','DEC'];
 const MAX_VISITOR_REVIEWS = 6;
+const MAX_REVIEWS = 8;
 /** "2024-07-22" as a readable date; an unparseable value is shown as written. */
 function reviewDate(value){
   const d = new Date(String(value) + 'T00:00:00');
@@ -32,7 +33,7 @@ function reviewDate(value){
 function editionText(a, b){
   const left = MONTHS[a.getMonth()] + ' ' + a.getDate();
   if (!b || b.getTime() === a.getTime()) return left;
-  return left + ' – ' + MONTHS[b.getMonth()] + ' ' + b.getDate();
+  return left + ' - ' + MONTHS[b.getMonth()] + ' ' + b.getDate();
 }
 
 export default function PlaceDetail({ place, coords, hasFix = true, user, pop, showToast, openDirections }){
@@ -40,14 +41,21 @@ export default function PlaceDetail({ place, coords, hasFix = true, user, pop, s
   const u = user || authUser;
   const p = place || {};
   const [saved, setSaved] = useState(false);
+  const [saving, setSaving] = useState(false);
   const [reviews, setReviews] = useState([]);
   const [showAllVisitorReviews, setShowAllVisitorReviews] = useState(false);
-  const km = hasFix ? haversineKm(coords.lng, coords.lat, p.lng, p.lat) : null;
+  const [showAllReviews, setShowAllReviews] = useState(false);
+  const [reviewScore, setReviewScore] = useState(5);
+  const [reviewText, setReviewText] = useState('');
+  const [submittingReview, setSubmittingReview] = useState(false);
+  const km = hasFix && Number.isFinite(coords?.lng) && Number.isFinite(coords?.lat)
+    ? haversineKm(coords.lng, coords.lat, p.lng, p.lat)
+    : null;
   const photos = (p.photos && p.photos.length) ? p.photos : (p.photo ? [p.photo] : null);
   // Scraped visitor reviews travel with a place from the dataset. They are not
   // ours and not the traveller's, so they render in their own labelled section.
   const visitorReviews = Array.isArray(p.visitorReviews) ? p.visitorReviews : [];
-  // U14-A: a place that only has a location still gets a real image — its static map.
+  // U14-A: a place that only has a location still gets a real image: its static map.
   const heroPhoto = placeImage(p, mapboxToken(), { width: 600, height: 340 });
   // Wikimedia images are free-licensed but need attribution: link to the file page.
   const photoCredit = p.photoSource === 'wikimedia' && p.photoPage ? safeExternalUrl(p.photoPage) : '';
@@ -57,14 +65,24 @@ export default function PlaceDetail({ place, coords, hasFix = true, user, pop, s
 
   useEffect(() => {
     let alive = true;
-    listFavorites(u).then(r => { if (alive) setSaved((r.data || []).some(f => f.place_id === p.id)); });
-    listPlaceReviews(p.name).then(rs => { if (alive) setReviews(rs || []); }).catch(() => {});
+    setSaved(false);
+    setReviews([]);
+    setShowAllVisitorReviews(false);
+    setShowAllReviews(false);
+    listFavorites(u)
+      .then(r => { if (alive) setSaved((r?.data || []).some(f => f.place_id === p.id)); })
+      .catch(() => {});
+    listPlaceReviews(p.id || p.name, p.name)
+      .then(rs => { if (alive) setReviews(rs || []); })
+      .catch(() => {});
     return () => { alive = false; };
-  }, [p.id, u?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [p.id, p.name, u?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const reviewCount = typeof p.reviews === 'number' ? p.reviews : reviews.length;
-  const rating = typeof p.rating === 'number' ? p.rating
-    : (reviews.length ? reviews.reduce((a, r) => a + r.score, 0) / reviews.length : null);
+  const guestRating = reviews.length
+    ? reviews.reduce((a, r) => a + Number(r.score || 0), 0) / reviews.length
+    : null;
+  const rating = typeof p.rating === 'number' ? p.rating : guestRating;
   const distribution = [5, 4, 3, 2, 1].map(n => {
     const n_ = reviews.filter(r => Math.round(r.score) === n).length;
     return { n, pct: reviews.length ? Math.round((n_ / reviews.length) * 100) : 0 };
@@ -74,13 +92,74 @@ export default function PlaceDetail({ place, coords, hasFix = true, user, pop, s
     : null;
 
   async function toggleSave(){
-    const res = saved ? await removeFavorite(u, p.id) : await saveFavorite(u, p);
-    if (res.error) { showToast('Sign in to save', 'error'); return; }
-    setSaved(s => !s);
-    showToast(saved ? 'Removed from Trip' : 'Added to Trip');
+    if (saving) return;
+    if (!u) { showToast('Sign in to save', 'error'); return; }
+    setSaving(true);
+    try {
+      const wasSaved = saved;
+      const res = wasSaved ? await removeFavorite(u, p.id) : await saveFavorite(u, p);
+      if (res?.error && !res?.queued) {
+        showToast(typeof res.error === 'string' ? res.error : (res.error.message || 'Could not update saved places'), 'error');
+        return;
+      }
+      if (res?.queued) {
+        setSaved(!wasSaved);
+        showToast(
+          res.error
+            ? (wasSaved ? 'Could not sync removal yet, will retry when online' : 'Could not sync yet, will retry when online')
+            : (wasSaved ? 'Removed (will sync when online)' : 'Saved (will sync when online)'),
+          res.error ? 'error' : undefined
+        );
+        return;
+      }
+      setSaved(!wasSaved);
+      showToast(wasSaved ? 'Removed from Trip' : 'Added to Trip');
+    } catch (e) {
+      showToast(e && e.message ? e.message : 'Could not update saved places', 'error');
+    } finally {
+      setSaving(false);
+    }
+  }
+  async function submitReview(e){
+    e.preventDefault();
+    if (submittingReview) return;
+    if (!u) { showToast('Sign in to post a review', 'error'); return; }
+    const score = Math.min(5, Math.max(1, Number(reviewScore) || 5));
+    const text = reviewText.trim();
+    setSubmittingReview(true);
+    try {
+      const res = await postReview(u, p, score, text);
+      if (res?.error && !res?.queued) {
+        showToast(typeof res.error === 'string' ? res.error : (res.error.message || 'Could not post review'), 'error');
+        return;
+      }
+      const optimistic = {
+        id: 'local-' + Date.now(),
+        place_id: p.id,
+        place_name: p.name,
+        score,
+        text,
+        created_at: new Date().toISOString(),
+      };
+      setReviews(prev => [optimistic, ...prev]);
+      setReviewScore(5);
+      setReviewText('');
+      if (res?.queued) {
+        showToast(
+          res.error ? 'Could not sync review yet, will retry when online' : 'Review saved (will sync when online)',
+          res.error ? 'error' : undefined
+        );
+      } else {
+        showToast('Review posted');
+      }
+    } catch (err) {
+      showToast(err && err.message ? err.message : 'Could not post review', 'error');
+    } finally {
+      setSubmittingReview(false);
+    }
   }
   async function share(){
-    // Inside the APK window.location is https://localhost — share the public
+    // Inside the APK window.location is https://localhost; share the public
     // site instead, or the recipient gets a dead link.
     const url = shareUrl();
     try {
@@ -100,7 +179,7 @@ export default function PlaceDetail({ place, coords, hasFix = true, user, pop, s
         <button className="icon-btn" data-testid="back-btn" onClick={pop} aria-label="Back" style={{ position:'absolute', left:14, top:14, background:'#fff' }}><ArrowLeft size={18}/></button>
         <div style={{ position:'absolute', right:14, top:14, display:'flex', gap:8 }}>
           <button className="icon-btn" onClick={share} aria-label="Share" style={{ background:'#fff' }}><Share2 size={16}/></button>
-          <button className="icon-btn" onClick={toggleSave} aria-label={saved ? 'Remove from trip' : 'Save to trip'} style={{ background:'#fff', color:saved ? '#DC2626' : 'var(--ink)' }}>
+          <button className="icon-btn" disabled={saving} onClick={toggleSave} aria-label={saved ? 'Remove from trip' : 'Save to trip'} style={{ background:'#fff', color:saved ? '#DC2626' : 'var(--ink)', opacity:saving ? .6 : 1 }}>
             <Heart size={16} fill={saved ? 'currentColor' : 'none'}/>
           </button>
         </div>
@@ -167,8 +246,9 @@ export default function PlaceDetail({ place, coords, hasFix = true, user, pop, s
           </button>
           <button
             data-testid="save-trip-btn"
+            disabled={saving}
             onClick={toggleSave}
-            style={{ flex:1, minHeight:46, borderRadius:999, border:'none', background:saved ? 'var(--primary-strong)' : 'var(--primary)', color:'#fff', fontWeight:600, fontSize:14, display:'inline-flex', alignItems:'center', justifyContent:'center', gap:7, boxShadow:'0 8px 20px -10px rgba(22,103,217,.6)' }}
+            style={{ flex:1, minHeight:46, borderRadius:999, border:'none', background:saved ? 'var(--primary-strong)' : 'var(--primary)', color:'#fff', fontWeight:600, fontSize:14, display:'inline-flex', alignItems:'center', justifyContent:'center', gap:7, boxShadow:'0 8px 20px -10px rgba(22,103,217,.6)', opacity:saving ? .65 : 1 }}
           >
             {saved ? <CircleCheck size={17}/> : <CirclePlus size={17}/>} {saved ? 'Added to Trip' : 'Save to Trip'}
           </button>
@@ -184,20 +264,13 @@ export default function PlaceDetail({ place, coords, hasFix = true, user, pop, s
             )}
           </div>
           <p style={{ margin:'9px 0 0', fontSize:13, lineHeight:1.6, color:'#475569' }}>
-            {p.blurb || p.description || p.reason || p.peopleSay || `A stop in Pangasinan — details coming from guides and visitor reviews.`}
+            {p.blurb || p.description || p.reason || p.peopleSay || 'A stop in Pangasinan; details coming from guides and visitor reviews.'}
           </p>
-          {(p.fees != null || when || p.dateLabel) && (
+          {(when || p.dateLabel) && (
             <div style={{ display:'flex', gap:16, marginTop:12, flexWrap:'wrap' }}>
-              {p.fees != null && !isFree(p.fees) && (
-                <span style={{ display:'inline-flex', alignItems:'center', gap:5, fontSize:11.5, color:'var(--muted-ink)' }}>
-                  <CircleParking size={13}/> {feeLabel(p.fees)}
-                </span>
-              )}
-              {(p.dateLabel || when) && (
-                <span style={{ display:'inline-flex', alignItems:'center', gap:5, fontSize:11.5, color:'var(--muted-ink)' }}>
-                  <Clock size={13}/> {when || p.dateLabel}
-                </span>
-              )}
+              <span style={{ display:'inline-flex', alignItems:'center', gap:5, fontSize:11.5, color:'var(--muted-ink)' }}>
+                <Clock size={13}/> {when || p.dateLabel}
+              </span>
             </div>
           )}
         </section>
@@ -239,7 +312,7 @@ export default function PlaceDetail({ place, coords, hasFix = true, user, pop, s
               <b style={{ fontSize:14.5 }}>What visitors say</b>
               <span style={{ fontSize:10.5, color:'var(--muted-ink)' }}>{visitorReviews.length} {visitorReviews.length === 1 ? 'review' : 'reviews'}</span>
             </div>
-            <p style={{ margin:'3px 0 0', fontSize:11, color:'var(--muted-ink)' }}>Collected from Google Maps, Trip.com and other review sites — not written by LakbAI travellers.</p>
+            <p style={{ margin:'3px 0 0', fontSize:11, color:'var(--muted-ink)' }}>Collected from Google Maps, Trip.com and other review sites, not written by LakbAI travellers.</p>
             <div style={{ display:'grid', gap:10, marginTop:10 }}>
               {(showAllVisitorReviews ? visitorReviews : visitorReviews.slice(0, MAX_VISITOR_REVIEWS)).map((r, i) => (
                 <article key={i} data-testid="visitor-review" style={{ border:'1px solid #EDF1F7', borderRadius:14, padding:12 }}>
@@ -280,9 +353,9 @@ export default function PlaceDetail({ place, coords, hasFix = true, user, pop, s
                 <p style={{ margin:'3px 0 0', fontSize:11, color:'var(--muted-ink)' }}>Based on {reviews.length} verified {reviews.length === 1 ? 'visit' : 'visits'}</p>
               </div>
               <div style={{ textAlign:'right' }}>
-                <div style={{ fontSize:26, fontWeight:600, lineHeight:1, color:'var(--primary)', fontFamily:'var(--font-display)', letterSpacing:'-.02em' }}>{rating != null ? Number(rating).toFixed(1) : '-'}</div>
+                <div style={{ fontSize:26, fontWeight:600, lineHeight:1, color:'var(--primary)', fontFamily:'var(--font-display)', letterSpacing:'-.02em' }}>{guestRating != null ? guestRating.toFixed(1) : '-'}</div>
                 <div style={{ display:'inline-flex', gap:1.5, marginTop:4, color:'var(--accent)' }}>
-                  {[1,2,3,4,5].map(n => <Star key={n} size={11} fill={rating != null && n <= Math.round(rating) ? 'currentColor' : 'none'} strokeWidth={1.8}/>)}
+                  {[1,2,3,4,5].map(n => <Star key={n} size={11} fill={guestRating != null && n <= Math.round(guestRating) ? 'currentColor' : 'none'} strokeWidth={1.8}/>)}
                 </div>
               </div>
             </div>
@@ -304,8 +377,51 @@ export default function PlaceDetail({ place, coords, hasFix = true, user, pop, s
           <div style={{ display:'flex', alignItems:'center', justifyContent:'space-between' }}>
             <b style={{ fontSize:14.5 }}>Reviews {reviews.length ? `(${reviews.length})` : ''}</b>
           </div>
+
+          {u && (
+            <form data-testid="review-form" onSubmit={submitReview} style={{ marginTop:10, border:'1px solid #EDF1F7', borderRadius:14, padding:12, display:'grid', gap:10 }}>
+              <div style={{ display:'flex', alignItems:'center', justifyContent:'space-between', gap:8 }}>
+                <span style={{ fontSize:12.5, fontWeight:600 }}>Rate this place</span>
+                <div style={{ display:'inline-flex', gap:4 }} role="group" aria-label="Rating">
+                  {[1,2,3,4,5].map(n => (
+                    <button
+                      key={n}
+                      type="button"
+                      data-testid={`review-star-${n}`}
+                      aria-label={`${n} ${n === 1 ? 'star' : 'stars'}`}
+                      aria-pressed={n <= reviewScore}
+                      disabled={submittingReview}
+                      onClick={() => setReviewScore(n)}
+                      style={{ background:'none', border:'none', padding:2, cursor:'pointer', color:'var(--accent)' }}
+                    >
+                      <Star size={18} fill={n <= reviewScore ? 'currentColor' : 'none'} strokeWidth={1.8}/>
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <textarea
+                data-testid="review-text"
+                rows={2}
+                placeholder="Share a quick tip or what it was like (optional)"
+                value={reviewText}
+                disabled={submittingReview}
+                onChange={e => setReviewText(e.target.value)}
+                style={{ width:'100%', border:'1px solid #E2E8F0', borderRadius:10, padding:'8px 10px', fontSize:12.5, fontFamily:'inherit', resize:'vertical', boxSizing:'border-box' }}
+              />
+              <button
+                type="submit"
+                data-testid="submit-review"
+                className="primary-btn"
+                disabled={submittingReview}
+                style={{ minHeight:38, fontSize:13, width:'auto', justifySelf:'start', padding:'0 18px', opacity:submittingReview ? .65 : 1 }}
+              >
+                {submittingReview ? 'Posting...' : 'Post Review'}
+              </button>
+            </form>
+          )}
+
           <div style={{ display:'grid', gap:10, marginTop:10 }}>
-            {reviews.length ? reviews.slice(0, 8).map(r => (
+            {reviews.length ? (showAllReviews ? reviews : reviews.slice(0, MAX_REVIEWS)).map(r => (
               <article key={r.id} style={{ border:'1px solid #EDF1F7', borderRadius:14, padding:12 }}>
                 <div style={{ display:'flex', alignItems:'center', gap:9 }}>
                   <span style={{ width:32, height:32, minWidth:32, borderRadius:'50%', background:'#EFF2F7', color:'#94A3B8', display:'grid', placeItems:'center' }}><User size={15}/></span>
@@ -319,8 +435,18 @@ export default function PlaceDetail({ place, coords, hasFix = true, user, pop, s
                 </div>
                 {r.text && <p style={{ margin:'8px 0 0', fontSize:12.5, lineHeight:1.55, color:'#475569' }}>{r.text}</p>}
               </article>
-            )) : <p style={{ fontSize:12.5, color:'var(--muted-ink)', margin:0 }}>No reviews yet — be the first to share what it was like.</p>}
+            )) : <p style={{ fontSize:12.5, color:'var(--muted-ink)', margin:0 }}>No reviews yet. Be the first to share what it was like.</p>}
           </div>
+          {reviews.length > MAX_REVIEWS && !showAllReviews && (
+            <button
+              type="button"
+              data-testid="reviews-more"
+              onClick={() => setShowAllReviews(true)}
+              style={{ marginTop:10, background:'none', border:'none', color:'var(--primary)', fontSize:12.5, fontWeight:600, padding:'6px 0', cursor:'pointer' }}
+            >
+              Show all {reviews.length} reviews
+            </button>
+          )}
         </section>
 
         {(p.sources || []).length > 0 && (

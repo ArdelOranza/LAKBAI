@@ -23,7 +23,9 @@ async function aiFetch(url, init, { timeoutMs = 60000, signal } = {}){
     else signal.addEventListener('abort', onAbort, { once: true });
   }
   try {
-    return await fetch(url, { ...init, signal: controller.signal });
+    const r = await fetch(url, { ...init, signal: controller.signal });
+    if (!r.ok) throw new Error(await readError(r));
+    return await r.json();
   } finally {
     clearTimeout(timer);
     if (signal) signal.removeEventListener('abort', onAbort);
@@ -31,10 +33,12 @@ async function aiFetch(url, init, { timeoutMs = 60000, signal } = {}){
   }
 }
 
-export async function recommend(message, proximity, prefs = []){
-  const r = await aiFetch(apiUrl('/api/recommend'), { method:'POST', headers:{ 'Content-Type':'application/json' }, body: JSON.stringify({ message, proximity, preferences: prefs }) });
-  if (!r.ok) throw new Error(await readError(r));
-  return r.json();
+export async function recommend(message, proximity, prefs = [], signal){
+  return aiFetch(
+    apiUrl('/api/recommend'),
+    { method:'POST', headers:{ 'Content-Type':'application/json' }, body: JSON.stringify({ message, proximity, preferences: prefs }) },
+    { signal },
+  );
 }
 export async function chat(message, proximity, signal, extra = {}){
   const body = { message, proximity };
@@ -43,19 +47,22 @@ export async function chat(message, proximity, signal, extra = {}){
   // before.
   if (extra.context) body.context = extra.context;
   if (extra.hasFix === false) body.hasFix = false;
-  const r = await aiFetch(apiUrl('/api/chat'), { method:'POST', headers:{ 'Content-Type':'application/json' }, body: JSON.stringify(body) }, { signal });
-  if (!r.ok) throw new Error(await readError(r));
-  return r.json();
+  return aiFetch(
+    apiUrl('/api/chat'),
+    { method:'POST', headers:{ 'Content-Type':'application/json' }, body: JSON.stringify(body) },
+    { signal },
+  );
 }
 export async function itineraryFromSaved(names, hours = 8, startHour = 9, proximity = ''){
   // The radius depends on the fix, so the cache key must too: a plan generated
   // in Bolinao must never be reopened as if it were near Lingayen.
-  const key = 'lakbai.plan:' + names.join('|') + '@' + (proximity || 'no-location');
+  const key = `lakbai.plan:${names.join('|')}:${hours}:${startHour}@${proximity || 'no-location'}`;
   const hit = sessionGet(key);
   if (hit) return hit;
-  const r = await aiFetch(apiUrl('/api/plan'), { method:'POST', headers:{ 'Content-Type':'application/json' }, body: JSON.stringify({ message: 'A day trip in Pangasinan visiting: ' + names.join(', '), hours, startHour, proximity }) });
-  if (!r.ok) throw new Error(await readError(r));
-  const plan = await r.json();
+  const plan = await aiFetch(
+    apiUrl('/api/plan'),
+    { method:'POST', headers:{ 'Content-Type':'application/json' }, body: JSON.stringify({ message: 'A day trip in Pangasinan visiting: ' + names.join(', '), hours, startHour, proximity }) },
+  );
   sessionSet(key, plan);
   return plan;
 }

@@ -67,6 +67,7 @@ function photosFor(id){
 
 async function setPhotos(id, list){
   const photos = cleanPhotos(list);
+  await ready();
   const doc = readDoc();
   if (photos.length) doc.places[String(id)] = { photos };
   else delete doc.places[String(id)];
