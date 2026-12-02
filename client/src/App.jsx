@@ -10,6 +10,8 @@ import { sessionClear } from './sessionCache.js';
 import { friendlyAuthError } from './authErrors.js';
 import { nextFix } from './geo.js';
 import { tabFromSearch } from './deepLink.js';
+import { bustCatalogueCache } from './catalogue.js';
+import { bustSpotsCache } from './spots.js';
 import { warmUp } from './warmup.js';
 import PullToRefresh from './PullToRefresh.jsx';
 import Splash from './screens/Splash.jsx';
@@ -94,9 +96,15 @@ function Shell(){
   const push = view => setStack(s => [...s, view]);
   const pop = () => setStack(s => s.slice(0, -1));
   const showToast = (text, kind = 'ok', detail) => setToast({ text, kind, detail });
-  // Pull-to-refresh: wake the API + pull admin photos, then re-mount the screen
-  // so it re-fetches. Never rejects (warmUp swallows its own errors).
-  const refreshApp = async () => { await warmUp().catch(() => {}); setRefreshKey(k => k + 1); };
+  // Pull-to-refresh: clear cached feeds & place lists, wake the API + pull
+  // fresh admin photos, then re-mount the screen so it re-fetches. Never rejects.
+  const refreshApp = async () => {
+    clearHomeCache(user);
+    bustCatalogueCache();
+    bustSpotsCache();
+    await warmUp().catch(() => {});
+    setRefreshKey(k => k + 1);
+  };
 
   const acceptFix = useCallback(pos => {
     const { longitude, latitude, accuracy } = pos?.coords || {};

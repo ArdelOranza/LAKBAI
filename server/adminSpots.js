@@ -26,10 +26,28 @@ function normalizeDoc(raw){
 // local dev and tests keep using the JSON file. See jsonStore.js.
 const store = createJsonStore({
   name: 'admin-spots',
-  file: dataFile(),
+  file: dataFile,
   defaults: () => ({ patches: {}, added: [], deleted: [] }),
   normalize: normalizeDoc,
 });
+
+let _version = 0;
+const listeners = new Set();
+
+function version(){ return _version; }
+
+function onChange(fn){
+  if (typeof fn !== 'function') return () => {};
+  listeners.add(fn);
+  return () => { listeners.delete(fn); };
+}
+
+function notifyChange(event){
+  _version += 1;
+  for (const fn of listeners){
+    try { fn({ version: _version, ...event }); } catch { /* listener error must not break save */ }
+  }
+}
 
 function readDoc(){ return store.read(); }
 function writeDoc(doc){ return store.write(doc); }
@@ -109,6 +127,16 @@ function mergeOne(base, patch){
   };
 }
 
+/** Wikimedia fills only unedited empty spots: a curated/admin photo always
+ *  wins, an explicit admin photo clear is respected, and a spot with no photo
+ *  mapping keeps the Mapbox fallback (client-side). */
+function withWikimedia(s, skipWikimedia = false){
+  if (skipWikimedia || (s.photos || []).length) return s;
+  const p = photoFor(s.id);
+  if (!p) return s;
+  return { ...s, photos: [p.src], photo: p.src, photoSource: 'wikimedia', photoPage: p.page };
+}
+
 function listSpots(){
   const doc = readDoc();
   const deleted = new Set(doc.deleted);
@@ -121,20 +149,16 @@ function listSpots(){
   });
   const patched = SPOTS
     .filter(s => !deleted.has(s.id))
-    .map(s => doc.patches[s.id] ? mergeOne(s, doc.patches[s.id]) : tagged(s));
+    .map(s => {
+      const patch = doc.patches[s.id];
+      if (!patch) return withWikimedia(tagged(s), false);
+      const photosCleared = Object.prototype.hasOwnProperty.call(patch, 'photos') && Array.isArray(patch.photos) && patch.photos.length === 0;
+      return withWikimedia(mergeOne(s, patch), photosCleared);
+    });
   const added = doc.added
     .filter(s => s && s.id && !deleted.has(s.id))
-    .map(tagged);
-  return [...patched, ...added].map(withWikimedia);
-}
-
-/** Wikimedia fills only empty spots: a curated/admin photo always wins, and a
- *  spot with no photo mapping keeps the Mapbox fallback (client-side). */
-function withWikimedia(s){
-  if ((s.photos || []).length) return s;
-  const p = photoFor(s.id);
-  if (!p) return s;
-  return { ...s, photos: [p.src], photo: p.src, photoSource: 'wikimedia', photoPage: p.page };
+    .map(s => withWikimedia(tagged(s), Boolean(s.photosCleared)));
+  return [...patched, ...added];
 }
 
 function getSpot(id){
@@ -191,6 +215,7 @@ async function createSpot(data){
   doc.deleted = doc.deleted.filter(d => d !== id);
   doc.added.push(spot);
   await writeDoc(doc);
+  notifyChange({ type: 'create', id });
   return spot;
 }
 
@@ -206,6 +231,7 @@ async function updateSpot(id, patchData){
   }
   const clean = validateSpot({ ...(patchData || {}) }, true);
   delete clean.id; // id is immutable via patch (would orphan links)
+  const explicitPhotos = Object.prototype.hasOwnProperty.call(clean, 'photos');
   // undel when patching (editing a deleted base un-deletes it via patch path)
   doc.deleted = doc.deleted.filter(d => d !== id);
   if (addedIdx !== -1){
@@ -214,13 +240,19 @@ async function updateSpot(id, patchData){
     updated.photos = photos;
     updated.photo = photos[0] || null;
     updated.photoSource = photos[0] ? 'json' : 'mapbox';
+    if (explicitPhotos && photos.length === 0) updated.photosCleared = true;
+    else if (photos.length > 0) delete updated.photosCleared;
     doc.added[addedIdx] = updated;
     await writeDoc(doc);
-    return updated;
+    notifyChange({ type: 'update', id });
+    return withWikimedia(updated, Boolean(updated.photosCleared));
   }
   doc.patches[id] = { ...(doc.patches[id] || {}), ...clean };
   await writeDoc(doc);
-  return mergeOne(base, { ...doc.patches[id] });
+  notifyChange({ type: 'update', id });
+  const patch = doc.patches[id];
+  const photosCleared = Object.prototype.hasOwnProperty.call(patch, 'photos') && Array.isArray(patch.photos) && patch.photos.length === 0;
+  return withWikimedia(mergeOne(base, { ...patch }), photosCleared);
 }
 
 async function deleteSpot(id){
@@ -236,6 +268,7 @@ async function deleteSpot(id){
   if (addedIdx !== -1) doc.added.splice(addedIdx, 1);
   else if (!doc.deleted.includes(id)) doc.deleted.push(id);
   await writeDoc(doc);
+  notifyChange({ type: 'delete', id });
   return { id, deleted: true };
 }
 
@@ -323,4 +356,4 @@ async function requireAdmin(req, res, next){
   }
 }
 
-module.exports = { listSpots, getSpot, createSpot, updateSpot, deleteSpot, validateSpot, requireAdmin, inBox, ready, _file: dataFile };
+module.exports = { listSpots, getSpot, createSpot, updateSpot, deleteSpot, validateSpot, requireAdmin, inBox, ready, version, onChange, _file: dataFile };

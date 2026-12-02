@@ -33,6 +33,31 @@ async function aiFetch(url, init, { timeoutMs = 60000, signal } = {}){
   }
 }
 
+/** Fast non-AI search against /api/search with a 5s timeout and no AI spinner. */
+export async function fastSearch(query, proximity, signal){
+  const q = String(query || '').trim();
+  if (!q) return { places: [] };
+  const params = new URLSearchParams({ q });
+  if (proximity) params.set('proximity', proximity);
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(new Error('Search timed out')), 5000);
+  const onAbort = () => controller.abort(signal?.reason);
+  if (signal){
+    if (signal.aborted) controller.abort(signal.reason);
+    else signal.addEventListener('abort', onAbort, { once: true });
+  }
+  try {
+    const r = await fetch(apiUrl('/api/search?' + params), { cache: 'no-store', signal: controller.signal });
+    if (!r.ok) throw new Error(await readError(r));
+    const data = await r.json();
+    return { places: Array.isArray(data?.places) ? data.places : [] };
+  } finally {
+    clearTimeout(timer);
+    if (signal) signal.removeEventListener('abort', onAbort);
+  }
+}
+
 export async function recommend(message, proximity, prefs = [], signal){
   return aiFetch(
     apiUrl('/api/recommend'),

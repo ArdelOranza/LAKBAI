@@ -14,14 +14,14 @@ const BOLINAO = { lng: 119.869, lat: 16.303 };
 describe('townsFor', () => {
   it('lists only towns with matches, sorted', () => {
     expect(townsFor(S, 'beaches')).toEqual(['Anda', 'Bolinao']);
-    expect(townsFor(S, 'dining')).toEqual(['Bolinao', 'Dagupan', 'San Carlos City']);
+    expect(townsFor(S, 'dining')).toEqual(['Bolinao', 'Dagupan', 'San Carlos']);
   });
 });
 
 describe('nearestTown', () => {
   it('picks the closest town that has matches', () => {
     expect(nearestTown(S, BOLINAO, 'beaches')).toBe('Bolinao');
-    expect(nearestTown(S, { lng: 120.34, lat: 15.93 }, 'dining')).toBe('San Carlos City');
+    expect(nearestTown(S, { lng: 120.34, lat: 15.93 }, 'dining')).toBe('San Carlos');
   });
 });
 

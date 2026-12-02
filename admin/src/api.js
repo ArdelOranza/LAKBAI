@@ -6,7 +6,8 @@
  * so the API base comes from VITE_API_URL. Local dev uses the Vite proxy.
  */
 const TOKEN_KEY = 'lakbai.admin.token';
-const API_BASE = (import.meta.env?.VITE_API_URL || '').replace(/\/$/, '');
+const RAW_API_URL = String(import.meta.env?.VITE_API_URL || '').trim();
+const API_BASE = RAW_API_URL.replace(/\/+$/, '').replace(/\/api$/i, '');
 
 let memoryToken = '';
 let unauthorizedCallback = null;
@@ -46,7 +47,19 @@ async function req(path, opts = {}) {
   const headers = { 'Content-Type': 'application/json', ...opts.headers };
   const tok = getToken();
   if (tok) headers['x-admin-token'] = tok;
-  const r = await fetch(API_BASE + path, { ...opts, headers });
+
+  let r;
+  try {
+    r = await fetch(API_BASE + path, { cache: 'no-store', ...opts, headers });
+  } catch (err) {
+    const target = API_BASE || 'the API server';
+    const e = new Error(
+      `Could not reach ${target}. Check VITE_API_URL, server availability, and CORS (ALLOWED_ORIGINS / ADMIN_ORIGIN).`
+    );
+    e.cause = err;
+    throw e;
+  }
+
   const contentType = (r.headers?.get?.('content-type') || '').toLowerCase();
   const isJson = contentType.includes('application/json');
 
@@ -56,14 +69,22 @@ async function req(path, opts = {}) {
       body = await r.json();
     } catch {
       if (r.ok) {
-        const e = new Error('Invalid JSON response from admin API. Check VITE_API_URL.');
+        const e = new Error(
+          API_BASE
+            ? `Invalid JSON response from admin API (${API_BASE}). Check VITE_API_URL.`
+            : 'Invalid JSON response from admin API. Check VITE_API_URL.'
+        );
         e.status = r.status;
         throw e;
       }
       body = {};
     }
   } else if (r.ok) {
-    const e = new Error('Expected JSON from admin API but received a non-JSON response. Check VITE_API_URL.');
+    const e = new Error(
+      API_BASE
+        ? `Expected JSON from admin API (${API_BASE}) but received a non-JSON response. Check VITE_API_URL.`
+        : 'Admin API URL is not configured (VITE_API_URL is empty) and the server returned a non-JSON response. Set VITE_API_URL to your Lakbai API origin.'
+    );
     e.status = r.status;
     throw e;
   } else {
@@ -75,7 +96,19 @@ async function req(path, opts = {}) {
       clearToken();
       if (unauthorizedCallback) unauthorizedCallback();
     }
-    const e = new Error((body && body.error) || ('Request failed: ' + r.status));
+    let msg = body && body.error;
+    if (!msg) {
+      if (r.status === 403) {
+        msg = 'Request blocked (403). Check CORS ALLOWED_ORIGINS / ADMIN_ORIGIN on the API server.';
+      } else if (!isJson && r.status === 404) {
+        msg = API_BASE
+          ? `Admin API endpoint not found (404) at ${API_BASE}. Check VITE_API_URL.`
+          : 'Admin API endpoint not found (404). Set VITE_API_URL to your Lakbai API origin.';
+      } else {
+        msg = 'Request failed: ' + r.status;
+      }
+    }
+    const e = new Error(msg);
     e.status = r.status;
     throw e;
   }
