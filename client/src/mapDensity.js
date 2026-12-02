@@ -19,7 +19,7 @@ export const PIN_MID_ZOOM = 10.5;
 export const PIN_DETAIL_ZOOM = 12.5;
 
 /** Maximum pins per tier; the close tier is uncapped. */
-const CAPS = [16, 48, Infinity];
+const CAPS = [24, 60, Infinity];
 
 /** 0 = far, 1 = mid, 2 = close. */
 export function pinTier(zoom){

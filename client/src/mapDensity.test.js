@@ -30,8 +30,8 @@ describe('densityFor', () => {
 
   it('caps the far view but never loses the close view', () => {
     const list = Array.from({ length: 100 }, (_, i) => place(i));
-    expect(densityFor(list, 0).length).toBe(16);
-    expect(densityFor(list, 1).length).toBe(48);
+    expect(densityFor(list, 0).length).toBe(24);
+    expect(densityFor(list, 1).length).toBe(60);
     expect(densityFor(list, 2).length).toBe(100);
   });
 
