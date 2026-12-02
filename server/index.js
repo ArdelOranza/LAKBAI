@@ -4,6 +4,7 @@ const cors = require('cors');
 const app = express();
 // Render terminates TLS one hop in front of the container, so req.ip is the
 // traveller's address (the rate limiter keys on it, not on the proxy's).
+app.disable('x-powered-by');
 app.set('trust proxy', 1);
 
 // Only the shipped front ends may call this API from a browser. A wildcard
@@ -16,20 +17,26 @@ const DEFAULT_ORIGINS = [
   'http://127.0.0.1:5199',
   'http://localhost:5173',
   'http://127.0.0.1:5173',
+  'http://localhost:5174',
   'http://127.0.0.1:5174',
   'capacitor://localhost',
   'https://localhost',
 ];
-const ALLOWED_ORIGINS = new Set(
-  String(process.env.ALLOWED_ORIGINS || DEFAULT_ORIGINS.join(','))
-    .split(',').map(s => s.trim()).filter(Boolean)
-);
+const normOrigin = s => String(s || '').trim().replace(/\/+$/, '');
+const rawOrigins = process.env.ALLOWED_ORIGINS
+  ? [
+      ...String(process.env.ALLOWED_ORIGINS).split(','),
+      process.env.APP_ORIGIN,
+      process.env.ADMIN_ORIGIN,
+    ]
+  : DEFAULT_ORIGINS;
+const ALLOWED_ORIGINS = new Set(rawOrigins.map(normOrigin).filter(Boolean));
 const ALLOW_ANY_ORIGIN = ALLOWED_ORIGINS.has('*');
 app.use(cors({
   origin(origin, cb){
     // No Origin header: a native app, curl, or a same-origin GET. CORS does not
     // apply, so let it through.
-    if (!origin || ALLOW_ANY_ORIGIN || ALLOWED_ORIGINS.has(origin)) return cb(null, true);
+    if (!origin || ALLOW_ANY_ORIGIN || ALLOWED_ORIGINS.has(normOrigin(origin))) return cb(null, true);
     return cb(Object.assign(new Error('Origin not allowed'), { status: 403 }));
   },
   methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
@@ -72,7 +79,12 @@ function rateLimit({ windowMs, max, maxEntries = 5000 }){
 // below what would exhaust the free provider quotas.
 app.use(['/api/chat', '/api/recommend', '/api/plan', '/api/places'], rateLimit({ windowMs: 60_000, max: 30 }));
 // Lightweight upstream-backed routes: still bounded per IP.
-app.use(['/api/emergency', '/api/weather'], rateLimit({ windowMs: 60_000, max: 60 }));
+app.use(['/api/emergency', '/api/weather', '/api/search'], rateLimit({ windowMs: 60_000, max: 60 }));
+// Never cache admin responses in browsers or CDNs so photo/spot edits show immediately.
+app.use('/api/admin', (req, res, next) => {
+  res.set('Cache-Control', 'no-store');
+  next();
+});
 // The admin token is the only credential on that surface: leave no room for
 // online guessing.
 app.use('/api/admin', rateLimit({ windowMs: 15 * 60_000, max: 60 }));
@@ -104,12 +116,18 @@ function proximityKey(proximity){
   return lng.toFixed(2) + ',' + lat.toFixed(2);
 }
 const { recommend } = require('./verify.js');
-const { cached, createCache } = require('./aiCache.js');
-const { datasetInfo, localChat, localRecommend, allEntries } = require('./dataset.js');
+const { cached, clearCache, createCache } = require('./aiCache.js');
+const {
+  datasetInfo, localChat, localRecommend, allEntries,
+  photoFields, normalizedName, canonicalTown,
+} = require('./dataset.js');
 const { groundedChat, groundedRecommend } = require('./grounded.js');
 const { existingPhoto } = require('./photoHierarchy.js');
 const { aiStatus, keyConfigured } = require('./aiStatus.js');
 const { cooldownFor } = require('./aiBreaker.js');
+const { haversineKm, parseProximity } = require('./location.js');
+const adminStore = require('./adminSpots.js');
+const adminPhotos = require('./adminPhotos.js');
 const AI_TTL_MS = Number(process.env.AI_TTL_MS) || 15 * 60000;
 // LAKBAI_AI=off -> answer straight from the dataset with no model call at all.
 const USE_AI = String(process.env.LAKBAI_AI || '').toLowerCase() !== 'off';
@@ -123,6 +141,13 @@ const tripBreaker = (e) => {
   aiDownUntil = Math.max(aiDownUntil, Date.now() + cooldownFor(e));
 };
 const aiUsable = () => USE_AI && keyConfigured() && Date.now() > aiDownUntil;
+
+async function ensureAdminReady(){
+  await Promise.all([
+    adminPhotos.ready().catch(() => {}),
+    adminStore.ready().catch(() => {}),
+  ]);
+}
 
 app.get('/api/ready', (req, res) => {
   const ai = keyConfigured();
@@ -159,6 +184,7 @@ app.post('/api/recommend', async (req, res) => {
     const message = boundedMessage(req);
     if (message === null) return res.status(400).json({ error: 'Message too long.' });
     if (!message) return res.status(400).json({ error: 'Message is required.' });
+    await ensureAdminReady();
     const rawPrefs = Array.isArray(body.preferences) ? body.preferences
       : Array.isArray(body.prefs) ? body.prefs : [];
     const prefs = rawPrefs
@@ -220,6 +246,7 @@ app.post('/api/chat', async (req, res) => {
     const message = boundedMessage(req);
     if (message === null) return res.status(400).json({ error: 'Message too long.' });
     if (!message) return res.status(400).json({ error: 'Message is required.' });
+    await ensureAdminReady();
     const proximity = String(body.proximity || '');
     // Who they are and what they like: bounded, one line, never trusted as
     // instructions. An old client sends none, and behaves exactly as before.
@@ -310,8 +337,6 @@ app.post('/api/plan', async (req, res) => {
 });
 const { searchPlaces } = require('./places.js');
 const { SPOTS } = require('./spots.js');
-const adminStore = require('./adminSpots.js');
-const adminPhotos = require('./adminPhotos.js');
 const spotList = require('./spotList.js');
 const { fullCatalogue } = require('./catalogue.js');
 const community = require('./communityPlaces.js');
@@ -352,7 +377,200 @@ async function enrichRecommend(payload){
   if (!payload || !Array.isArray(payload.places) || !payload.places.length) return payload;
   return { ...payload, places: await enrichPlaces(payload.places) };
 }
+
+// --- fast in-memory search helpers (no LLM, no Wikimedia network lookups) ---
+function searchNorm(s){
+  return String(s || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+function finiteCoord(v){
+  if (v === null || v === undefined || v === '') return null;
+  const n = Number(v);
+  return Number.isFinite(n) ? n : null;
+}
+function ratingNum(v){
+  const n = Number(v);
+  return Number.isFinite(n) && n > 0 && n <= 5 ? n : null;
+}
+function searchKey(p){
+  return `${normalizedName(p && p.name)}|${canonicalTown(p && p.town)}`;
+}
+function shapeSpotForSearch(s){
+  const photos = Array.isArray(s.photos)
+    ? s.photos.filter(u => typeof u === 'string' && u.trim()).map(u => u.trim())
+    : (typeof s.photo === 'string' && s.photo.trim() ? [s.photo.trim()] : []);
+  return {
+    id: s.id,
+    name: s.name || '',
+    town: s.town || '',
+    lng: finiteCoord(s.lng),
+    lat: finiteCoord(s.lat),
+    categories: Array.isArray(s.categories) ? s.categories.slice() : [],
+    rating: ratingNum(s.rating),
+    fees: s.fees != null ? s.fees : (s.price != null ? s.price : null),
+    address: s.address || '',
+    description: s.blurb || s.description || '',
+    festival: s.festival || '',
+    photos,
+    photo: photos[0] || null,
+    photoSource: s.photoSource || (photos.length ? 'json' : null),
+    sourceKind: s.community ? 'community' : 'spot',
+  };
+}
+function shapeEntryForSearch(e){
+  return {
+    id: e.id,
+    name: e.name || '',
+    town: e.town || '',
+    lng: finiteCoord(e.lng),
+    lat: finiteCoord(e.lat),
+    categories: Array.isArray(e.categories) ? e.categories.slice() : [],
+    rating: ratingNum(e.rating),
+    reviews: e.reviews || '',
+    fees: e.price || null,
+    address: e.address || '',
+    description: e.description || '',
+    festival: e.festival || '',
+    activities: Array.isArray(e.activities) ? e.activities.slice() : [],
+    ...photoFields(e.photos),
+    sourceKind: 'dataset',
+  };
+}
+function buildSearchPool(curatedSpots, datasetEntries){
+  const pool = [];
+  const seenIds = new Map();
+  const seenKeys = new Map();
+
+  for (const raw of (Array.isArray(curatedSpots) ? curatedSpots : [])){
+    if (!raw || !raw.name) continue;
+    const item = shapeSpotForSearch(raw);
+    const key = searchKey(item);
+    if ((item.id && seenIds.has(item.id)) || (key !== '|' && seenKeys.has(key))) continue;
+    pool.push(item);
+    if (item.id) seenIds.set(item.id, item);
+    if (key !== '|') seenKeys.set(key, item);
+  }
+
+  for (const raw of (Array.isArray(datasetEntries) ? datasetEntries : [])){
+    if (!raw || !raw.name) continue;
+    const item = shapeEntryForSearch(raw);
+    const key = searchKey(item);
+    const dup = (item.id && seenIds.get(item.id)) || (key !== '|' && seenKeys.get(key));
+    if (dup){
+      // Curated/admin photos win; only backfill from dataset if curated spot has none.
+      if ((!dup.photos || !dup.photos.length) && item.photos && item.photos.length){
+        dup.photos = item.photos;
+        dup.photo = item.photo;
+        dup.photoSource = item.photoSource;
+      }
+      continue;
+    }
+    pool.push(item);
+    if (item.id) seenIds.set(item.id, item);
+    if (key !== '|') seenKeys.set(key, item);
+  }
+
+  return pool;
+}
+function scoreSearchCandidate(place, qNorm, qTokens, here){
+  const nameN = searchNorm(place.name);
+  const townN = searchNorm(place.town);
+  const addrN = searchNorm(place.address);
+  const catsN = searchNorm((place.categories || []).join(' '));
+  const descN = searchNorm(place.description);
+  const festN = searchNorm(place.festival);
+
+  let km = Infinity;
+  if (here && Number.isFinite(place.lng) && Number.isFinite(place.lat)){
+    km = haversineKm(here.lng, here.lat, place.lng, place.lat);
+  }
+
+  if (!qNorm){
+    let base = 0;
+    if (place.sourceKind !== 'dataset') base += 5;
+    if (place.photo) base += 3;
+    if (place.rating) base += place.rating;
+    if (Number.isFinite(km)) base += Math.max(0, 30 - km * 0.5);
+    return { match: true, score: base, km };
+  }
+
+  let score = 0;
+  if (nameN === qNorm) score += 120;
+  else if (nameN.startsWith(qNorm)) score += 90;
+  else if (nameN.includes(qNorm)) score += 65;
+
+  if (townN === qNorm) score += 55;
+  else if (townN && townN.startsWith(qNorm)) score += 45;
+  else if (townN && townN.includes(qNorm)) score += 35;
+
+  if (festN && festN.includes(qNorm)) score += 30;
+  if (catsN && catsN.includes(qNorm)) score += 25;
+  if (addrN && addrN.includes(qNorm)) score += 20;
+  if (descN && descN.includes(qNorm)) score += 15;
+
+  let matchedTokens = 0;
+  for (const t of qTokens){
+    let hit = false;
+    if (nameN.startsWith(t) || nameN.includes(' ' + t)) { score += 18; hit = true; }
+    else if (nameN.includes(t)) { score += 12; hit = true; }
+    if (townN && townN.includes(t)) { score += 14; hit = true; }
+    if (catsN && catsN.includes(t)) { score += 10; hit = true; }
+    if (festN && festN.includes(t)) { score += 10; hit = true; }
+    if (addrN && addrN.includes(t)) { score += 6; hit = true; }
+    if (descN && descN.includes(t)) { score += 4; hit = true; }
+    if (hit) matchedTokens += 1;
+  }
+
+  if (score === 0 || matchedTokens === 0) return { match: false, score: 0, km };
+  if (qTokens.length > 1 && matchedTokens === qTokens.length) score += 30;
+
+  if (Number.isFinite(km)) score += Math.max(0, 15 - km * 0.25);
+  if (place.sourceKind !== 'dataset') score += 3;
+  if (place.photo) score += 2;
+  if (place.rating) score += place.rating * 0.5;
+
+  return { match: true, score, km };
+}
+
+app.get('/api/search', async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  try {
+    await ensureAdminReady();
+    const q = String(req.query.q || '').trim().slice(0, 120);
+    const qNorm = searchNorm(q);
+    const qTokens = qNorm ? qNorm.split(' ').filter(Boolean) : [];
+    const here = parseProximity(req.query.proximity);
+    const rawLimit = Number(req.query.limit);
+    const limit = Number.isFinite(rawLimit) && rawLimit > 0 ? Math.min(100, Math.floor(rawLimit)) : 24;
+
+    const [curated, dataset] = await Promise.all([
+      spotList.listSpots(),
+      Promise.resolve(allEntries()),
+    ]);
+    const pool = buildSearchPool(curated, dataset);
+
+    const ranked = [];
+    for (const place of pool){
+      const result = scoreSearchCandidate(place, qNorm, qTokens, here);
+      if (result.match) ranked.push({ place, score: result.score, km: result.km });
+    }
+    ranked.sort((a, b) => {
+      if (b.score !== a.score) return b.score - a.score;
+      if (a.km !== b.km) return a.km - b.km;
+      return String(a.place.name || '').localeCompare(String(b.place.name || ''));
+    });
+
+    res.json({ places: ranked.slice(0, limit).map(r => r.place) });
+  } catch (e) { res.status(e.status || 500).json({ error: e.message }); }
+});
+
 app.get('/api/spots', async (req, res) => {
+  res.set('Cache-Control', 'no-store');
   try {
     // Curated spots plus every community place an admin approved. A broken
     // submissions backend degrades to the curated list, it never empties the map.
@@ -362,6 +580,7 @@ app.get('/api/spots', async (req, res) => {
 // The one catalogue the map and the browse screens both read: curated + admin +
 // approved community spots, then every dataset row with a real coordinate.
 app.get('/api/catalogue', async (req, res) => {
+  res.set('Cache-Control', 'no-store');
   try { res.json({ places: await fullCatalogue() }); }
   catch (e) { res.status(e.status || 500).json({ error: e.message }); }
 });
@@ -380,38 +599,52 @@ app.get('/api/admin/spots', adminStore.requireAdmin, async (req, res) => {
   catch (e) { res.status(e.status || 500).json({ error: e.message }); }
 });
 app.post('/api/admin/spots', adminStore.requireAdmin, async (req, res) => {
-  try { res.status(201).json({ spot: await adminStore.createSpot(req.body || {}) }); }
-  catch (e) { res.status(e.status || 500).json({ error: e.message }); }
+  try {
+    const spot = await adminStore.createSpot(req.body || {});
+    clearCache();
+    res.status(201).json({ spot });
+  } catch (e) { res.status(e.status || 500).json({ error: e.message }); }
 });
 app.put('/api/admin/spots/:id', adminStore.requireAdmin, async (req, res) => {
-  try { res.json({ spot: await adminStore.updateSpot(req.params.id, req.body || {}) }); }
-  catch (e) { res.status(e.status || 500).json({ error: e.message }); }
+  try {
+    const spot = await adminStore.updateSpot(req.params.id, req.body || {});
+    clearCache();
+    res.json({ spot });
+  } catch (e) { res.status(e.status || 500).json({ error: e.message }); }
 });
 app.delete('/api/admin/spots/:id', adminStore.requireAdmin, async (req, res) => {
-  try { res.json(await adminStore.deleteSpot(req.params.id)); }
-  catch (e) { res.status(e.status || 500).json({ error: e.message }); }
+  try {
+    const result = await adminStore.deleteSpot(req.params.id);
+    clearCache();
+    res.json(result);
+  } catch (e) { res.status(e.status || 500).json({ error: e.message }); }
 });
 
-// --- restaurant photos: the committed dataset stays read-only, photos live in
+// --- dataset place photos: the committed dataset stays read-only, photos live in
 // the admin overlay and are layered on by dataset.js at read time.
-function restaurantRows(){
+function restaurantRows(kind){
+  const filterKind = kind && kind !== 'all' ? String(kind) : null;
   return allEntries()
-    .filter(e => e.kind === 'restaurants')
+    .filter(e => !filterKind || e.kind === filterKind)
     .map(e => ({
-      id: e.id, name: e.name, town: e.town, address: e.address,
+      id: e.id, name: e.name, kind: e.kind, town: e.town, address: e.address,
       categories: e.categories, rating: e.rating, reviews: e.reviews, photos: e.photos,
     }));
 }
 app.get('/api/admin/places', adminStore.requireAdmin, async (req, res) => {
-  try { await adminPhotos.ready(); res.json({ places: restaurantRows() }); }
-  catch (e) { res.status(e.status || 500).json({ error: e.message }); }
+  try {
+    await adminPhotos.ready();
+    res.json({ places: restaurantRows(req.query.kind) });
+  } catch (e) { res.status(e.status || 500).json({ error: e.message }); }
 });
 app.put('/api/admin/places/:id/photos', adminStore.requireAdmin, async (req, res) => {
   try {
     const id = String(req.params.id);
-    const exists = allEntries().some(e => e.id === id && e.kind === 'restaurants');
+    const exists = allEntries().some(e => e.id === id);
     if (!exists) return res.status(404).json({ error: 'Place not found: ' + id });
-    res.json({ place: await adminPhotos.setPhotos(id, (req.body || {}).photos) });
+    const place = await adminPhotos.setPhotos(id, (req.body || {}).photos);
+    clearCache();
+    res.json({ place });
   } catch (e) { res.status(e.status || 500).json({ error: e.message }); }
 });
 app.post('/api/admin/photos/find', adminStore.requireAdmin, async (req, res) => {
@@ -435,8 +668,11 @@ app.get('/api/admin/submissions', adminStore.requireAdmin, async (req, res) => {
   } catch (e) { res.status(e.status || 500).json({ error: e.message }); }
 });
 app.post('/api/admin/submissions/:id/approve', adminStore.requireAdmin, async (req, res) => {
-  try { res.json({ submission: await community.approve(String(req.params.id)) }); }
-  catch (e) { res.status(e.status || 500).json({ error: e.message }); }
+  try {
+    const submission = await community.approve(String(req.params.id));
+    clearCache();
+    res.json({ submission });
+  } catch (e) { res.status(e.status || 500).json({ error: e.message }); }
 });
 app.post('/api/admin/submissions/:id/reject', adminStore.requireAdmin, async (req, res) => {
   try { res.json({ submission: await community.reject(String(req.params.id), (req.body || {}).note) }); }
@@ -465,13 +701,15 @@ app.use((err, req, res, next) => {
 
 const PORT = process.env.PORT || 3001;
 if (require.main === module){
-  // Load the persisted admin documents before accepting traffic, so a cold
-  // start serves the real spots/photos (not the empty defaults) immediately.
+  // Bind port immediately so health checks pass during cold starts; routes await
+  // readiness individually while warm-up runs in the background.
   const warm = [adminStore.ready(), adminPhotos.ready(), photoCache.ready()];
   Promise.allSettled(warm).then(results => {
     const failed = results.filter(r => r.status === 'rejected');
     if (failed.length) console.warn('Admin store warm-up failed:', failed.map(r => r.reason && r.reason.message).join('; '));
-    app.listen(PORT, () => console.log('Lakbai server on ' + PORT));
   });
+  const server = app.listen(PORT, () => console.log('Lakbai server on ' + PORT));
+  server.keepAliveTimeout = 65_000;
+  server.headersTimeout = 66_000;
 }
 module.exports = app;

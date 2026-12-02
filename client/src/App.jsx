@@ -10,6 +10,8 @@ import { sessionClear } from './sessionCache.js';
 import { friendlyAuthError } from './authErrors.js';
 import { nextFix } from './geo.js';
 import { tabFromSearch } from './deepLink.js';
+import { bustCatalogueCache } from './catalogue.js';
+import { bustSpotsCache } from './spots.js';
 import { warmUp } from './warmup.js';
 import PullToRefresh from './PullToRefresh.jsx';
 import Splash from './screens/Splash.jsx';
@@ -94,9 +96,17 @@ function Shell(){
   const push = view => setStack(s => [...s, view]);
   const pop = () => setStack(s => s.slice(0, -1));
   const showToast = (text, kind = 'ok', detail) => setToast({ text, kind, detail });
-  // Pull-to-refresh: wake the API + pull admin photos, then re-mount the screen
-  // so it re-fetches. Never rejects (warmUp swallows its own errors).
-  const refreshApp = async () => { await warmUp().catch(() => {}); setRefreshKey(k => k + 1); };
+  // Pull-to-refresh: clear cached feeds & place lists, wake the API + pull
+  // fresh admin photos, then re-mount the screen so it re-fetches. Never rejects.
+  const refreshApp = async () => {
+    // Network-first: only drop cached home feed after warmUp runs so pulling to
+    // refresh while offline never wipes the last good offline catalogue.
+    const fresh = await warmUp().catch(() => []);
+    if (Array.isArray(fresh) && fresh.length) {
+      clearHomeCache(user);
+    }
+    setRefreshKey(k => k + 1);
+  };
 
   const acceptFix = useCallback(pos => {
     const { longitude, latitude, accuracy } = pos?.coords || {};
@@ -157,6 +167,14 @@ function Shell(){
     const cur = user?.id || null;
     prevUserRef.current = cur;
     if (prev && !cur) {
+      try {
+        clearHomeCache({ id: prev });
+        clearLocalPlans({ id: prev });
+        localStorage.removeItem(`lakbai.chat:${prev}`);
+        localStorage.removeItem(`lakbai.prefs:${prev}`);
+        localStorage.removeItem(`lakbai.prefsSeen:${prev}`);
+      } catch { /* storage blocked */ }
+      sessionClear();
       setStack([]);
       setTab('home');
       setPrefsStage(false);
@@ -184,7 +202,7 @@ function Shell(){
       if (err?.code !== 1) startLowWatch();
     };
     const startHigh = () => {
-      if (stopped) return;
+      if (stopped || highId != null) return;
       highId = geo.watchPosition(acceptFix, onErr, GEO_HIGH);
       // Fire a fresh fix now so the dot lands quickly instead of waiting for
       // the first watchPosition tick (often a stale cached value).
@@ -215,13 +233,13 @@ function Shell(){
   // locally OR remotely: a fresh device must still see the cloud's chips).
   useEffect(() => {
     if (!user || prefsStage || recovery) return;
-    if (localStorage.getItem(`lakbai.prefsSeen:${user.id}`)) return;
+    try { if (localStorage.getItem(`lakbai.prefsSeen:${user.id}`)) return; } catch { /* storage blocked */ }
     let alive = true;
     loadPrefs(user)
       .then(p => {
         if (!alive) return;
         if ((p?.preferences || []).length > 0) {
-          try { localStorage.setItem(`lakbai.prefsSeen:${user.id}`, '1'); } catch { /* storage full */ }
+          try { try { localStorage.setItem(`lakbai.prefsSeen:${user.id}`, '1'); } catch { /* storage full */ } } catch { /* storage full */ }
         } else {
           setPrefsStage(true);
         }
@@ -276,7 +294,7 @@ function Shell(){
   const prefsOnce = checked => (
     <Preferences
       showToast={showToast}
-      onContinue={() => { if (user) localStorage.setItem(`lakbai.prefsSeen:${user.id}`, '1'); setPrefsStage(false); checked && checked(); }}
+      onContinue={() => { if (user) try { localStorage.setItem(`lakbai.prefsSeen:${user.id}`, '1'); } catch { /* storage full */ } setPrefsStage(false); checked && checked(); }}
     />
   );
 

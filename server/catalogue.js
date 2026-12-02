@@ -10,9 +10,12 @@
 // carries a place the map cannot show is the same desync in the other direction.
 // Payloads are projected to the card shape (no full review lists / scrape
 // provenance) so a ~350-place catalogue stays small enough to cache on-device.
-const { allEntries, photoFields, normalizedName, canonicalTown } = require('./dataset.js');
+const fs = require('fs');
+const { allEntries, datasetSig, photoFields, normalizedName, canonicalTown, tokens } = require('./dataset.js');
+const adminSpots = require('./adminSpots.js');
 const adminPhotos = require('./adminPhotos.js');
 const spotList = require('./spotList.js');
+const { haversineKm, parseProximity } = require('./location.js');
 
 // `Number(null)` is 0, so a blank coordinate must be rejected before coercion —
 // otherwise a row with no point lands at 0,0 and still becomes a pin.
@@ -30,7 +33,10 @@ function placeKey(p){
 }
 
 function leanSpot(s){
-  const photos = Array.isArray(s.photos) ? s.photos.slice() : (s.photo ? [s.photo] : []);
+  const rawPhotos = Array.isArray(s.photos)
+    ? s.photos
+    : (typeof s.photo === 'string' && s.photo.trim() ? [s.photo] : []);
+  const pf = photoFields(rawPhotos);
   return {
     id: s.id,
     name: s.name,
@@ -43,9 +49,9 @@ function leanSpot(s){
     address: s.address || '',
     description: s.blurb || s.description || '',
     festival: s.festival || '',
-    photos,
-    photo: photos[0] || s.photo || null,
-    photoSource: s.photoSource || null,
+    photos: pf.photos,
+    photo: pf.photo,
+    photoSource: s.photoSource || pf.photoSource,
     sourceKind: s.community ? 'community' : 'spot',
   };
 }
@@ -82,9 +88,100 @@ function buildCatalogue({ curated = [], dataset = [] } = {}){
 
 /** The live union: curated + admin + approved community, then the dataset. */
 async function fullCatalogue(){
-  await adminPhotos.ready().catch(() => {});
+  await Promise.all([
+    adminSpots.ready().catch(() => {}),
+    adminPhotos.ready().catch(() => {}),
+  ]);
   const curated = await spotList.listSpots();
   return buildCatalogue({ curated, dataset: allEntries() });
 }
 
-module.exports = { buildCatalogue, fullCatalogue, leanSpot, leanEntry };
+function fileMtime(fn){
+  try {
+    const f = typeof fn === 'function' ? fn() : '';
+    return f ? `${f}:${fs.statSync(f).mtimeMs}` : '';
+  } catch { return ''; }
+}
+
+let searchIndexCache = { key: '', items: [] };
+adminSpots.onChange(() => { searchIndexCache = { key: '', items: [] }; });
+adminPhotos.onChange(() => { searchIndexCache = { key: '', items: [] }; });
+
+function indexedCatalogue(){
+  const key = `${datasetSig()}|${fileMtime(adminSpots._file)}|${fileMtime(adminPhotos._file)}`;
+  if (searchIndexCache.key === key) return searchIndexCache.items;
+  const places = buildCatalogue({ curated: adminSpots.listSpots(), dataset: allEntries() });
+  const items = places.map(place => ({
+    place,
+    name: String(place.name || '').toLowerCase(),
+    town: String(place.town || '').toLowerCase(),
+    townCanon: canonicalTown(place.town),
+    haystack: [
+      place.categories && place.categories.join(' '),
+      place.address,
+      place.description,
+      place.festival,
+    ].filter(Boolean).join(' ').toLowerCase(),
+  }));
+  searchIndexCache = { key, items };
+  return items;
+}
+
+/**
+ * Fast synchronous in-memory search across both curated spots and dataset
+ * entries (<5ms), with admin photos already attached.
+ */
+function searchCatalogue(query, proximity, limit = 10){
+  const q = String(query || '').trim().toLowerCase();
+  if (!q) return [];
+  const cap = Math.max(1, Number(limit) || 10);
+  const here = parseProximity(proximity);
+  const qTown = canonicalTown(q);
+  const toks = tokens(q);
+  const terms = toks.length ? toks : q.split(/\s+/).filter(w => w.length >= 2);
+  const items = indexedCatalogue();
+  const hits = [];
+
+  for (const item of items){
+    const { place, name, town, townCanon, haystack } = item;
+    let score = 0;
+    let matched = false;
+
+    if (name === q){ score += 15; matched = true; }
+    else if (name.startsWith(q)){ score += 10; matched = true; }
+    else if (name.includes(q)){ score += 8; matched = true; }
+
+    if (town && (town === q || (qTown && townCanon === qTown))){
+      score += 5;
+      matched = true;
+    }
+
+    for (const t of terms){
+      if (name === t){ score += 9; matched = true; }
+      else if (name.includes(t)){ score += 5; matched = true; }
+      else if (town.includes(t)){ score += 3; matched = true; }
+      else if (haystack.includes(t)){ score += 1.5; matched = true; }
+    }
+
+    if (!matched) continue;
+
+    let distKm = Infinity;
+    if (here && Number.isFinite(place.lat) && Number.isFinite(place.lng)){
+      distKm = haversineKm(here.lng, here.lat, place.lng, place.lat);
+      score += Math.max(0, 4 - distKm / 10);
+    }
+    if (Number.isFinite(place.rating)) score += place.rating / 5;
+
+    hits.push({ place, score, distKm });
+  }
+
+  hits.sort((a, b) => {
+    if (b.score !== a.score) return b.score - a.score;
+    if (a.distKm !== b.distKm) return a.distKm - b.distKm;
+    return Number(b.place.rating || 0) - Number(a.place.rating || 0);
+  });
+
+  return hits.slice(0, cap).map(h => h.place);
+}
+
+module.exports = { buildCatalogue, fullCatalogue, leanSpot, leanEntry, searchCatalogue };

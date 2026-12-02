@@ -68,8 +68,9 @@ b,strong{font-weight:650}
 button{cursor:pointer;font:inherit;font-weight:600;background:var(--card);color:var(--ink);border:1px solid var(--border);border-radius:999px;padding:10px 16px;transition:transform .15s ease,background .15s ease}
 button:hover{background:#F1F5F9}
 button:active{transform:scale(.97)}
-button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,[role="button"]:focus-visible{outline:2px solid var(--primary);outline-offset:2px}
-input:focus,textarea:focus,select:focus{border-color:var(--primary)}
+button:focus-visible,a:focus-visible,[role="button"]:focus-visible{outline:2px solid var(--primary);outline-offset:2px}
+/* Text fields keep a quiet, neutral border on click/focus — no brand outline. */
+input:focus,textarea:focus,select:focus{outline:none;border-color:#CBD5E1}
 button:disabled{opacity:.55;cursor:not-allowed}
 /* ── boot loading screen ─────────────────────────────────────────────────
    The session check can take up to 8 s on a hung network. This frame paints
@@ -137,7 +138,7 @@ li{margin:6px 0}
 .stat-card b{font-size:20px;color:var(--ink);line-height:1.1}
 .stat-card span{font-size:11px;color:var(--muted-ink);font-weight:500}
 .field{display:flex;align-items:center;gap:10px;background:#F7F9FC;border:1px solid #EDF1F7;border-radius:14px;padding:0 14px;transition:border-color .16s ease}
-.field:focus-within{border-color:var(--primary);outline:2px solid var(--primary);outline-offset:2px}
+.field:focus-within{border-color:#CBD5E1;outline:none}
 .field input{flex:1;border:none;background:none;padding:14px 0;box-shadow:none;min-width:0;width:100%}
 .field input:focus,.field input:focus-visible{outline:none}
 .field .fi{color:#64748B;display:grid;place-items:center}
@@ -190,28 +191,33 @@ li{margin:6px 0}
 .maplibregl-marker:has(.spot-pin.is-hidden){pointer-events:none}
 /* Google's pins are small but never hard to tap: a 40 px hit area over the
    pin head. */
-.spot-pin:not(.bubble)::before{content:'';position:absolute;left:50%;top:12px;width:40px;height:40px;transform:translate(-50%,-50%);border-radius:50%}
-/* Far view: a teardrop whose tip marks the coordinate. The marker box stays
-   centred on the spot (anchor="center"), so MapTab lifts it by half its height;
-   the tail then lands exactly on the place. */
-.pin-dot{position:relative;display:block;width:24px;height:32px;background:none;border:0;color:#fff;transform-origin:50% 100%;filter:drop-shadow(0 1px 3px rgba(15,23,42,.35));transition:transform .2s ease,filter .2s ease;animation:pin-drop-in .3s cubic-bezier(.2,.7,.3,1) backwards}
-.pin-shape{position:absolute;inset:0;width:100%;height:100%;fill:var(--primary);stroke:#fff;stroke-width:2.5;paint-order:stroke fill}
-.pin-face{position:absolute;top:2px;left:2px;width:20px;height:20px;border-radius:50%;overflow:hidden;display:grid;place-items:center}
-/* A place without a photo is a clean dot, not a toy category icon. */
-.pin-core{display:block;width:8px;height:8px;border-radius:50%;background:#fff;box-shadow:0 0 0 2px rgba(255,255,255,.28)}
+.spot-pin:not(.bubble)::before{content:'';position:absolute;left:50%;top:50%;width:40px;height:40px;transform:translate(-50%,-50%);border-radius:50%}
+/* Far view: Google Maps' round POI badge — coloured circle, white ring, white
+   category glyph, centred on the coordinate. */
+.pin-badge{position:relative;display:grid;place-items:center;width:28px;height:28px;border-radius:50%;background:var(--pin-tone,var(--primary));border:2.5px solid #fff;color:#fff;box-shadow:0 1px 4px rgba(15,23,42,.38);transition:transform .2s ease,box-shadow .2s ease;animation:pin-drop-in .3s cubic-bezier(.2,.7,.3,1) backwards}
 .pin-photo{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block}
+/* Close-view badge with no usable photo: Google-Maps POI look — coloured
+   circle, white ring, white category glyph. A photo still wins above this. */
+.pin-glyph{position:relative;z-index:1;display:block;color:#fff;pointer-events:none}
+/* One palette for both pin states: the far teardrop and the close badge share
+   a category tone, so colour means the same thing at every zoom. */
+.k-beach{--pin-tone:#0D9488}
+.k-food{--pin-tone:#EA580C}
+.k-hotel{--pin-tone:#DB2777}
+.k-church{--pin-tone:#7C3AED}
+.k-culture{--pin-tone:#A16207}
+.k-park{--pin-tone:#16A34A}
+.k-shopping{--pin-tone:#2563EB}
+.k-nature{--pin-tone:#0891B2}
+.k-civic{--pin-tone:#6366F1}
+.k-other{--pin-tone:#475569}
 /* Close view: Google's round photo bubble, centred on the spot, no tail. */
-.pin-bubble{position:relative;display:grid;place-items:center;width:38px;height:38px;border-radius:50%;background:#fff;border:3px solid #fff;overflow:hidden;color:var(--primary);box-shadow:0 2px 7px rgba(15,23,42,.42);transition:transform .2s ease,box-shadow .2s ease,border-color .2s ease;animation:pin-drop-in .3s cubic-bezier(.2,.7,.3,1) backwards}
+.pin-bubble{position:relative;display:grid;place-items:center;width:38px;height:38px;border-radius:50%;background:var(--pin-tone,#fff);border:3px solid #fff;overflow:hidden;color:var(--primary);box-shadow:0 2px 7px rgba(15,23,42,.42);transition:transform .2s ease,box-shadow .2s ease,border-color .2s ease;animation:pin-drop-in .3s cubic-bezier(.2,.7,.3,1) backwards}
 .pin-bubble.has-photo{background:#E7EDF5}
-.pin-bubble .pin-core{width:13px;height:13px;background:var(--primary);box-shadow:0 0 0 4px rgba(0,61,122,.10)}
-.spot-pin.discover .pin-bubble .pin-core{background:#94A3B8}
-.spot-pin:hover .pin-dot{transform:scale(1.08)}
-.spot-pin.active .pin-dot{transform:scale(1.12);filter:drop-shadow(0 0 3px rgba(10,37,64,.4)) drop-shadow(0 2px 5px rgba(10,37,64,.4))}
+.spot-pin:hover .pin-badge{transform:scale(1.08)}
+.spot-pin.active .pin-badge{transform:scale(1.12);box-shadow:0 0 0 3px rgba(10,37,64,.18),0 3px 8px rgba(10,37,64,.4)}
 .spot-pin:hover .pin-bubble{transform:translateY(-1px) scale(1.04)}
 .spot-pin.active .pin-bubble{transform:scale(1.08);border-color:#0A2540;box-shadow:0 0 0 3px rgba(10,37,64,.18),0 5px 12px rgba(10,37,64,.4)}
-.spot-pin.discover .pin-dot{color:#64748B}
-.spot-pin.discover .pin-shape{fill:#fff;stroke:#94A3B8}
-.spot-pin.bubble.discover .pin-bubble{color:#64748B}
 /* A selected pin owns the map: its full name rises above neighbouring pins. */
 .maplibregl-marker:has(.spot-pin.active){z-index:6}
 /* The name is a Google-Maps-style map label: text beside the pin with a white
@@ -219,7 +225,7 @@ li{margin:6px 0}
    default; the declutter flips it to the right when the left edge would clip
    it. width:max-content keeps it on one line because an absolutely positioned
    label is otherwise clamped to the 24-38 px marker box. */
-.pin-name{position:absolute;top:6px;right:calc(100% + 5px);left:auto;transform:none;width:max-content;max-width:150px;background:none;border:0;border-radius:0;padding:0;box-shadow:none;overflow:hidden;text-overflow:ellipsis;font-size:13px;font-weight:500;color:#202124;letter-spacing:-.01em;line-height:1.2;white-space:nowrap;text-align:right;text-shadow:0 0 2px #fff,0 0 2px #fff,0 1px 2px rgba(255,255,255,.95),0 -1px 2px rgba(255,255,255,.95),1px 0 2px rgba(255,255,255,.95),-1px 0 2px rgba(255,255,255,.95);opacity:1;pointer-events:none;transition:opacity .18s ease}
+.pin-name{position:absolute;top:50%;right:calc(100% + 5px);left:auto;transform:translateY(-50%);width:max-content;max-width:150px;background:none;border:0;border-radius:0;padding:0;box-shadow:none;overflow:hidden;text-overflow:ellipsis;font-size:13px;font-weight:500;color:#202124;letter-spacing:-.01em;line-height:1.2;white-space:nowrap;text-align:right;text-shadow:0 0 2px #fff,0 0 2px #fff,0 1px 2px rgba(255,255,255,.95),0 -1px 2px rgba(255,255,255,.95),1px 0 2px rgba(255,255,255,.95),-1px 0 2px rgba(255,255,255,.95);opacity:1;pointer-events:none;transition:opacity .18s ease}
 .spot-pin.active .pin-name{color:#0A2540;font-weight:700;max-width:220px;white-space:normal;font-size:13.5px;line-height:1.25}
 .spot-pin.discover .pin-name{color:#475569}
 /* Close view: the name sits beside the photo bubble, Google-style, instead of
@@ -235,7 +241,7 @@ li{margin:6px 0}
 .spot-pin.label-hidden .pin-name{opacity:0}
 @keyframes pin-drop-in{0%{opacity:0;transform:translateY(-10px) scale(.82)}70%{opacity:1;transform:translateY(2px) scale(1.05)}100%{opacity:1;transform:none}}
 @media (prefers-reduced-motion: reduce){
-  .pin-dot,.pin-bubble{animation:none}
+  .pin-badge,.pin-bubble{animation:none}
 }
 @keyframes pulse{0%,100%{transform:scale(1)}50%{transform:scale(1.18)}}
 .spot-sheet{position:fixed;left:50%;transform:translateX(-50%);bottom:0;width:min(430px,100vw);background:#fff;border-radius:24px 24px 0 0;box-shadow:0 -12px 40px rgba(10,37,64,.22);z-index:30;max-height:86vh;display:flex;flex-direction:column;padding-bottom:calc(78px + var(--safe-bottom));overflow:hidden}
@@ -252,7 +258,17 @@ li{margin:6px 0}
 .tag{font-size:10.5px;font-weight:600;color:var(--primary);background:#EFF6FF;border-radius:999px;padding:4px 10px}
 
 /* ── add a missing place ───────────────────────────────────────────── */
-.add-place-sheet{z-index:60}
+.add-place-backdrop{position:fixed;inset:0;background:rgba(10,37,64,.42);backdrop-filter:blur(2px);z-index:55}
+.add-place-sheet{z-index:60;max-height:90dvh;padding-bottom:max(12px,var(--safe-bottom));border-radius:24px 24px 0 0;overflow:hidden}
+.add-place-handle{display:grid;place-items:center;padding:10px 0 4px;flex:0 0 auto}
+.add-place-handle span{width:40px;height:4px;border-radius:999px;background:#DDE4EF;display:block}
+.add-place-head{display:flex;align-items:flex-start;gap:10px;padding:4px 18px 12px;border-bottom:1px solid #EDF1F7;flex:0 0 auto}
+.add-place-body{flex:1;min-height:0;overflow-y:auto;padding:14px 18px 18px;-webkit-overflow-scrolling:touch}
+.add-place-foot{flex:0 0 auto;padding:10px 18px 6px;border-top:1px solid #EDF1F7;background:#fff}
+.add-place-seg{display:flex;width:100%;box-sizing:border-box;margin:0}
+.add-place-seg button{flex:1;min-height:42px;padding:8px 10px;text-align:center}
+.add-place-map-wrap{position:relative;height:220px;margin-top:12px;border-radius:16px;overflow:hidden;background:#EDF1F7;border:1px solid #E2E8F0}
+.add-place-coords{display:flex;align-items:center;gap:6px;margin-top:12px;padding:8px 11px;border-radius:12px;background:#F8FAFC;border:1px solid #EDF1F7}
 .pin-target{position:absolute;left:50%;top:50%;transform:translate(-50%,-100%);pointer-events:none;display:grid;justify-items:center;filter:drop-shadow(0 8px 10px rgba(10,37,64,.3))}
 .pin-target-head{width:24px;height:24px;border-radius:50%;background:var(--primary);border:2px solid #fff;display:block}
 .pin-target-foot{width:0;height:0;border-left:6px solid transparent;border-right:6px solid transparent;border-top:9px solid var(--primary);margin-top:-1px}
@@ -343,36 +359,40 @@ li{margin:6px 0}
 /* ── search results ──────────────────────────────────────────────────
    Mockup: white rounded search bar, flat category chips (only the active
    one is a blue pill), and white place rows with a square thumb. */
-.search-head{position:sticky;top:0;z-index:10;background:#fff;display:flex;gap:9px;align-items:center;padding:14px 20px 4px}
-.search-pill{flex:1;min-width:0;display:flex;align-items:center;gap:9px;background:#fff;border:1px solid #F1F5F9;border-radius:14px;padding:7px 7px 7px 13px;box-shadow:0 8px 20px -16px rgba(15,23,42,.5)}
-.search-pill:focus-within{border-color:var(--primary);outline:2px solid var(--primary);outline-offset:2px}
-.search-input{flex:1;min-width:0;border:none;background:none;padding:6px 0;font-size:14px;border-radius:0}
+.search-screen{flex:1;overflow-y:auto;background:#F8FAFC}
+.search-head{position:sticky;top:0;z-index:10;background:#F8FAFC;display:flex;gap:12px;align-items:center;padding:12px 16px 6px}
+.search-head .icon-btn{width:44px;height:44px;min-width:44px;border-color:#EEF2F7;box-shadow:0 2px 8px -3px rgba(15,23,42,.16)}
+.search-pill{flex:1;min-width:0;display:flex;align-items:center;gap:10px;background:#fff;border:1px solid #EEF2F7;border-radius:999px;padding:6px 8px 6px 16px;box-shadow:0 6px 18px -14px rgba(15,23,42,.45)}
+.search-pill:focus-within{border-color:#CBD5E1;outline:none}
+.search-input{flex:1;min-width:0;border:none;background:none;padding:7px 0;font-size:16px;font-weight:500;border-radius:0}
 .search-input:focus,.search-input:focus-visible{outline:none}
-.search-input::placeholder{color:#64748B}
-.search-mic{width:40px;height:40px;min-width:40px;border:none;background:none;color:#64748B;display:grid;place-items:center;padding:0;border-radius:50%}
+.search-input::placeholder{color:#5F6368}
+.search-mic{width:38px;height:38px;min-width:38px;border:none;background:none;color:#5F6368;display:grid;place-items:center;padding:0;border-radius:50%}
 .search-mic:hover{background:#F1F5F9;color:var(--primary)}
-.kind-row{display:flex;align-items:center;gap:10px;padding:14px 20px 4px}
+.kind-row{display:flex;align-items:center;gap:8px;padding:10px 16px 6px;overflow-x:auto}
+.kind-row .chip{padding:8px 16px;font-size:14.5px;font-weight:600;border-color:transparent;box-shadow:0 2px 8px -5px rgba(15,23,42,.22);white-space:nowrap}
+.kind-row .chip.active{box-shadow:0 6px 14px -8px rgba(0,102,255,.7)}
 .chip-flat{border-color:transparent;background:none;color:var(--ink);font-weight:600;font-size:13.5px;padding:7px 4px}
 .chip-flat:hover{background:none;color:var(--primary)}
 .chip-flat.active{background:var(--primary);border-color:var(--primary);color:#fff;padding:7px 17px}
-.result-list{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;padding:10px 20px calc(28px + var(--safe-bottom))}
-.result-card{display:flex;align-items:center;gap:13px;padding:10px;min-width:0;background:#fff;border:1px solid #EEF2F7;border-radius:18px;cursor:pointer;box-shadow:0 8px 20px -18px rgba(15,23,42,.55);transition:box-shadow .16s ease,transform .16s ease,border-color .16s ease}
-.result-card:hover{transform:translateY(-1px);border-color:#E3EAF3;box-shadow:0 14px 28px -20px rgba(15,23,42,.7)}
-.result-thumb{position:relative;width:84px;height:84px;flex:0 0 84px;border-radius:13px;overflow:hidden;background:#EDF1F7}
-.result-thumb img{width:100%;height:100%;object-fit:cover;display:block}
-.result-rating{position:absolute;left:6px;top:6px;display:inline-flex;align-items:center;gap:3px;background:#fff;color:var(--primary);border-radius:7px;padding:2px 6px;font-size:10px;font-weight:800;box-shadow:0 2px 6px rgba(10,37,64,.16)}
-.result-main{flex:1;min-width:0}
-.result-fee{display:block;font-size:11px;font-weight:500;color:#475569;line-height:1.4}
-/* Source chip: a compact pill above the name. As a block it stretched into a
-   full-width blue bar that drowned the card. */
-.result-tag{align-self:flex-start;display:inline-flex;align-items:center;gap:3px;margin:0 0 4px;padding:2px 8px 2px 6px;border-radius:999px;background:#EEF3FF;color:var(--primary);font-size:10px;font-weight:700;letter-spacing:.03em;line-height:1.6}
-.result-tag svg{flex:0 0 auto;opacity:.85}
-.result-name{display:block;font-size:16.5px;font-weight:600;letter-spacing:-.01em;line-height:1.25;color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.result-addr{margin:2px 0 0;font-size:12.5px;color:var(--muted-ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.result-dist{margin:6px 0 0;font-size:12px;color:var(--muted-ink);display:inline-flex;align-items:center;gap:4px}
-.result-dist svg{color:#64748B;flex:0 0 auto}
-.result-go{width:32px;height:32px;min-width:32px;border-radius:50%;border:1px solid #E7EDF6;background:#fff;color:#64748B;display:grid;place-items:center}
-
+.result-list{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;padding:8px 16px calc(28px + var(--safe-bottom))}
+.result-card{display:flex;flex-direction:row;align-items:stretch;gap:14px;min-width:0;background:#fff;border:1px solid #F1F3F4;border-radius:18px;padding:12px;cursor:pointer;box-shadow:0 4px 16px -12px rgba(15,23,42,.3);transition:box-shadow .18s ease,transform .15s ease,border-color .18s ease}
+.result-card:hover{transform:translateY(-1px);border-color:#E3E8EF;box-shadow:0 12px 24px -16px rgba(15,23,42,.35)}
+.result-card:active{transform:scale(.99)}
+.result-thumb{position:relative;flex:0 0 104px;width:104px;height:104px;border-radius:14px;overflow:hidden;background:#EDF1F7}
+.result-thumb img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block}
+.result-tag{position:absolute;left:6px;bottom:6px;display:inline-flex;align-items:center;gap:3px;padding:3px 7px;border-radius:6px;background:rgba(0,102,255,.92);color:#fff;font-size:10px;font-weight:650;line-height:1.2;white-space:nowrap;box-shadow:0 2px 8px rgba(10,37,64,.2)}
+.result-rating{position:absolute;top:8px;left:8px;display:inline-flex;align-items:center;gap:4px;background:#fff;color:#B8860B;border-radius:999px;padding:3px 9px;font-size:12.5px;font-weight:700;line-height:1.2;white-space:nowrap;font-variant-numeric:tabular-nums;box-shadow:0 2px 6px rgba(15,23,42,.28)}
+.result-rating svg{color:#B8860B;flex:0 0 auto}
+.result-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px;padding:0}
+.result-fee{font-size:13px;font-weight:500;color:#5F6368;line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.result-fee.is-free{color:#188038}
+.result-name{font-family:var(--font-display);font-size:18px;font-weight:800;letter-spacing:-.015em;line-height:1.22;color:#111827;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.result-sub{font-size:14px;color:#5F6368;line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.result-foot{display:flex;align-items:center;gap:8px;margin-top:auto;padding-top:6px}
+.result-dist{display:inline-flex;align-items:center;gap:4px;font-size:13px;font-weight:500;color:#5F6368;white-space:nowrap;font-variant-numeric:tabular-nums}
+.result-dist svg{flex:0 0 auto;color:#5F6368}
+.result-go{flex:0 0 34px;width:34px;height:34px;margin-left:auto;border-radius:50%;background:#F1F3F4;color:#3C4043;display:grid;place-items:center}
 /* ── chat ─────────────────────────────────────────────────────────────
    Assistant screen: white header + day divider, navy user bubble with a
    delivered tick, sparkle avatar, place card, and a rounded composer with
@@ -472,7 +492,7 @@ li{margin:6px 0}
 .chat-show-more{display:flex;align-items:center;justify-content:center;gap:4px;width:100%;margin-top:6px;padding:8px;border:none;background:none;color:var(--primary);font-size:12.5px;font-weight:600}
 .composer{position:relative;z-index:25;padding:8px 16px calc(84px + var(--safe-bottom));background:linear-gradient(to bottom,rgba(255,255,255,0),#fff 38%)}
 .composer-pill{display:flex;align-items:center;gap:4px;background:#fff;border:1px solid #E7EDF6;border-radius:999px;padding:5px 5px 5px 6px;box-shadow:0 10px 26px -18px rgba(15,23,42,.55)}
-.composer-pill:focus-within{border-color:var(--primary);outline:2px solid var(--primary);outline-offset:2px}
+.composer-pill:focus-within{border-color:#CBD5E1;outline:none}
 .composer-pill .c-input{flex:1;min-width:0;border:none;background:none;padding:8px 2px;font-size:13.5px;border-radius:0}
 .composer-pill .c-input:focus,.composer-pill .c-input:focus-visible{outline:none}
 .c-icon{width:34px;height:34px;min-width:34px;border:none;background:none;color:#64748B;border-radius:50%;display:grid;place-items:center;padding:0}

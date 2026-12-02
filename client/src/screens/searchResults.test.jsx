@@ -35,7 +35,7 @@ vi.stubGlobal('fetch', fetchMock);
 
 import SearchResults from './SearchResults.jsx';
 
-async function mount(query){
+async function mount(query, extra = {}){
   const container = document.createElement('div');
   document.body.appendChild(container);
   const root = createRoot(container);
@@ -43,6 +43,7 @@ async function mount(query){
     query, coords: { lng: 119.9, lat: 16.1 },
     push: vi.fn(), pop: () => {}, showToast: vi.fn(),
     user: { id: 'u1' }, setTab: () => {},
+    ...extra,
   };
   await React.act(async () => { root.render(<SearchResults {...props}/>); });
   await React.act(async () => { await new Promise(r => setTimeout(r, 10)); });
@@ -82,6 +83,15 @@ describe('SearchResults Mapbox discovery merge', () => {
     const h = await mount('falls');
     const rows = h.container.querySelectorAll('[data-testid="discover-row"]');
     expect(rows.length).toBe(2);
+    await h.unmount();
+  });
+
+  it('keeps the distance line on the card before a GPS fix arrives', async () => {
+    recommend.mockImplementation(async () => ({ places: datasetRows }));
+    const h = await mount('beach', { hasFix: false });
+    const row = h.container.querySelector('[data-testid="result-row"]');
+    expect(row.querySelector('.result-dist')).not.toBeNull();
+    expect(row.querySelector('.result-dist').textContent).toMatch(/km away/);
     await h.unmount();
   });
 

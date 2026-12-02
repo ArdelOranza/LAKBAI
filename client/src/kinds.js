@@ -36,6 +36,15 @@ export function kindsOf(place){
   return out.length ? out : ['other'];
 }
 
+/**
+ * Is this a tourism spot — somewhere you visit? The map's "All" view means
+ * attractions (beaches, churches, heritage, nature), not places to eat or
+ * sleep. A beach resort still counts: it is a beach destination.
+ */
+export function isTourismSpot(place){
+  return kindsOf(place).some(k => k === 'beach' || k === 'church' || k === 'other');
+}
+
 /** The primary chip label for a place, useful for badges. */
 export function kindLabel(place){
   const k = kindsOf(place)[0];

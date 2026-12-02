@@ -77,18 +77,26 @@ const nameVariants = name => {
   return [...out].filter(Boolean);
 };
 
-function townFor(text){
+function townsIn(text){
   const t = ' ' + clean(text) + ' ';
-  let best = null;
+  const matched = [];
   for (const town of TOWNS){
+    let bestLen = 0;
     for (const variant of nameVariants(town.name)){
       if (!variant) continue;
       if (t.includes(' ' + variant + ' ') || t.includes(' ' + variant + 's ')){
-        if (!best || variant.length > best.len) best = { town, len: variant.length };
+        if (variant.length > bestLen) bestLen = variant.length;
       }
     }
+    if (bestLen) matched.push({ town, len: bestLen });
   }
-  return best ? best.town : null;
+  matched.sort((a, b) => b.len - a.len);
+  return matched;
+}
+
+function townFor(text){
+  const matched = townsIn(text);
+  return matched.length ? matched[0].town : null;
 }
 
 // Named origins. Longer, more specific names win over the generic ones.
@@ -191,8 +199,13 @@ function fareFacts(message){
   const localOnly = /\b(jeep|jeepney|tricycle|trike|pedicab|multicab|uv express|shuttle)\b/i.test(text)
     && !/\b(bus|buses|aircon|deluxe|terminal|solid north|victory liner|five star|dagupan bus)\b/i.test(text);
   if (localOnly) return null;
-  const town = townFor(message);
-  if (!town) return null;
+  const matchedTowns = townsIn(message);
+  if (!matchedTowns.length) return null;
+  const hasExplicitOrigin = ORIGINS.some(o => o.re.test(text));
+  // Intra-Pangasinan two-town commute (e.g. Urdaneta to Dagupan) is not in the
+  // Manila/Luzon-to-Pangasinan LTFRB matrix; never silently default to Cubao.
+  if (matchedTowns.length >= 2 && !hasExplicitOrigin) return null;
+  const town = matchedTowns[0].town;
   const origin = originFor(message);
   const precalculated = origin && ROUTES.find(r => r.origin_terminal_id === origin.terminal_id && r.destination_id === town.id);
 

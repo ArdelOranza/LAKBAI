@@ -36,6 +36,12 @@ export function dedupeCatalogue(list){
   return kept;
 }
 
+/** Synchronously read the last cached catalogue from localStorage (never throws). */
+export function readCachedCatalogue(){
+  const local = readLocal();
+  return Array.isArray(local) && local.length ? dedupeCatalogue(local) : [];
+}
+
 /** The catalogue, network-first (localStorage is only the offline fallback). */
 export async function fetchCatalogue({ fetchImpl, timeoutMs = 8000 } = {}){
   const doFetch = fetchImpl || ((...a) => fetch(...a));
@@ -43,7 +49,7 @@ export async function fetchCatalogue({ fetchImpl, timeoutMs = 8000 } = {}){
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(new Error('Catalogue request timed out')), timeoutMs);
   try {
-    const r = await doFetch(apiUrl('/api/catalogue'), { signal: controller.signal });
+    const r = await doFetch(apiUrl('/api/catalogue'), { signal: controller.signal, cache: 'no-store' });
     if (!r.ok) throw new Error('catalogue unavailable');
     const { places } = await r.json();
     const out = dedupeCatalogue(places);

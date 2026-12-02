@@ -1,7 +1,8 @@
 // @vitest-environment happy-dom
 // The map is a browse surface over the one shared catalogue: every pin it draws
 // (curated, community or dataset) comes from the same list the Dining/Beaches
-// screens read, and the chips are hotel / restaurant / beach / church / other.
+// screens read. "All" means tourism spots; the other chips are the categories.
+// Mapbox discoveries never reach the map, so no white pins appear.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import React from 'react';
 import { createRoot } from 'react-dom/client';
@@ -71,11 +72,8 @@ const CATALOGUE = [
   { id: 'hotel1', name: 'Cozy Lodge', lng: 119.863, lat: 16.298, photos: [], categories: ['Hotels, Resorts, Inns & Staycations'] },
 ];
 
-const DISCOVERED = [
-  { id: 'box:d009j', name: 'Balingasay Headland', lng: 119.8695, lat: 16.3018, address: 'Balingasay, Bolinao, Pangasinan', categories: ['natural'], photo: '/photos/balingasay.jpg', hint: 'Bolinao', source: 'mapbox' },
-  // far away: must never show inside a 5 km radius around the fix
-  { id: 'box:d0020', name: 'Faraway Point', lng: 120.6, lat: 15.75, categories: [], photo: null, source: 'mapbox' },
-];
+// The map's "All" view: tourism spots only, never restaurants or lodging.
+const TOURISM = ['Bolinao Museum', 'Bolinao Parish Church', 'Dataset Beach'];
 
 async function mount(coords = { lng: 119.869, lat: 16.302 }, extra = {}){
   const container = document.createElement('div');
@@ -108,7 +106,7 @@ const clickChip = async (h, text) => {
 beforeEach(() => {
   document.body.innerHTML = '';
   markers.length = 0;
-  sess.map = { 'lakbai.discovered': [...DISCOVERED] };
+  sess.map = {};
   catalogue.fetchCatalogue.mockReset();
   catalogue.fetchCatalogue.mockImplementation(async () => CATALOGUE);
   carousel.attachCarouselDrag.mockClear();
@@ -116,23 +114,20 @@ beforeEach(() => {
 });
 
 describe('MapTab reads the shared catalogue', () => {
-  it('draws catalogue pins and Mapbox discoveries side by side', async () => {
+  it('draws tourism pins under All, and never Mapbox discoveries', async () => {
     const h = await mount();
-    expect(labelsOf(h)).toEqual(['Bolinao Museum', 'Bolinao Parish Church', 'Cozy Lodge', 'Dataset Beach', 'Static Map Cafe', 'Sunset Grill']);
-    // Faraway Point is outside the 5 km radius; the near one survives.
-    expect(labelsOf(h, 'discover')).toEqual(['Balingasay Headland']);
+    expect(labelsOf(h)).toEqual(TOURISM);
+    expect(labelsOf(h, 'discover')).toEqual([]);
     await h.unmount();
   });
 
-  it('tapping a discovered pin opens its PlaceDetail', async () => {
+  it('never draws a discovery pin, even when the session carries one', async () => {
+    sess.map = { 'lakbai.discovered': [
+      { id: 'box:d009j', name: 'Balingasay Headland', lng: 119.8695, lat: 16.3018, categories: ['natural'], photo: '/photos/balingasay.jpg', hint: 'Bolinao', source: 'mapbox' },
+    ] };
     const h = await mount();
-    const pin = h.container.querySelector('button.spot-pin.discover');
-    await React.act(async () => {
-      pin.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
-    });
-    expect(h.props.push).toHaveBeenCalledTimes(1);
-    expect(h.props.push.mock.calls[0][0].name).toBe('detail');
-    expect(h.props.push.mock.calls[0][0].place.id).toBe('box:d009j');
+    expect(h.container.querySelectorAll('button.spot-pin.discover').length).toBe(0);
+    expect(labelsOf(h)).not.toContain('Balingasay Headland');
     await h.unmount();
   });
 
@@ -178,7 +173,6 @@ describe('MapTab reads the shared catalogue', () => {
     const h = await mount();
     await clickChip(h, 'Others');
     expect(labelsOf(h)).toEqual(['Bolinao Museum']);
-    expect(labelsOf(h, 'discover')).toEqual(['Balingasay Headland']);
     await h.unmount();
   });
 
@@ -205,14 +199,26 @@ describe('MapTab reads the shared catalogue', () => {
     await h.unmount();
   });
 
-  it('far zoom draws a real pin whose tip sits on the coordinate', async () => {
+  it('far zoom draws a round badge centred on the coordinate', async () => {
     const h = await mount();
     const pin = h.container.querySelector('button.spot-pin[aria-label="Dataset Beach"]');
-    expect(pin.querySelector('.pin-dot .pin-shape')).not.toBeNull();
-    expect(pin.querySelector('.pin-glyph')).toBeNull();
+    // Google Maps' POI pin: a coloured circle with a white category glyph.
+    expect(pin.querySelector('.pin-badge')).not.toBeNull();
+    expect(pin.querySelector('.pin-glyph')).not.toBeNull();
     const marker = pin.closest('[data-marker]');
     expect(marker.getAttribute('data-anchor')).toBe('center');
-    expect(marker.getAttribute('data-offset')).toBe('0,-16');
+    // A round badge marks the point itself, so there is no teardrop lift.
+    expect(marker.getAttribute('data-offset') || '').toBe('');
+    await h.unmount();
+  });
+
+  it('far pins wear their category colour, not one flat blue', async () => {
+    const h = await mount();
+    const badge = label => h.container.querySelector(`button.spot-pin[aria-label="${label}"] .pin-badge`);
+    expect(badge('Dataset Beach').className).toContain('k-beach');
+    expect(badge('Bolinao Parish Church').className).toContain('k-church');
+    // A museum is culture, not the generic "other" grey.
+    expect(badge('Bolinao Museum').className).toContain('k-culture');
     await h.unmount();
   });
 
@@ -223,28 +229,40 @@ describe('MapTab reads the shared catalogue', () => {
     await h.unmount();
   });
 
-  it('at 1 km the pin head shows a real, pin-sized photo instead of the glyph', async () => {
+  it('at 1 km a photo wins; a place without one gets a Google-style badge', async () => {
     const h = await mount();
     await clickChip(h, '1 km');
+    await clickChip(h, 'Restaurants');
     const pin = h.container.querySelector('button.spot-pin[aria-label="Sunset Grill"]');
     expect(pin.className).toContain('bubble');
     expect(pin.closest('[data-marker]').getAttribute('data-anchor')).toBe('center');
-    expect(pin.querySelector('.pin-dot')).toBeNull();
-    expect(pin.querySelector('.pin-bubble')).not.toBeNull();
+    expect(pin.querySelector('.pin-badge')).toBeNull();
+    const bubble = pin.querySelector('.pin-bubble');
+    expect(bubble).not.toBeNull();
+    expect(bubble.className).toContain('has-photo');
     const img = pin.querySelector('img.pin-photo');
     expect(img).not.toBeNull();
     expect(img.getAttribute('src')).toContain('upload.wikimedia.org');
     expect(img.getAttribute('src')).toContain('/120px-');
+    // A place with a real photo keeps the photo, never the fallback glyph.
+    expect(pin.querySelector('.pin-glyph')).toBeNull();
+    await clickChip(h, 'Beaches');
     const beach = h.container.querySelector('button.spot-pin[aria-label="Dataset Beach"]');
     expect(beach.querySelector('img')).toBeNull();
-    expect(beach.querySelector('.pin-bubble')).not.toBeNull();
-    expect(beach.querySelector('.pin-core')).not.toBeNull();
+    const badge = beach.querySelector('.pin-bubble');
+    expect(badge).not.toBeNull();
+    // No usable photo: coloured category badge with a white glyph, Maps-style.
+    expect(badge.className).toContain('k-beach');
+    expect(badge.className).not.toContain('has-photo');
+    expect(beach.querySelector('.pin-glyph')).not.toBeNull();
+    expect(beach.querySelector('.pin-core')).toBeNull();
     await h.unmount();
   });
 
   it('never puts a Mapbox static map inside a pin, even in close view', async () => {
     const h = await mount();
     await clickChip(h, '1 km');
+    await clickChip(h, 'Restaurants');
     const pin = h.container.querySelector('button.spot-pin[aria-label="Static Map Cafe"]');
     expect(pin.querySelector('img')).toBeNull();
     expect(h.container.innerHTML).not.toContain('/static/pin-s');
@@ -272,14 +290,14 @@ describe('MapTab reads the shared catalogue', () => {
     sess.map = {};
     const h = await mount();
     expect(h.container.querySelectorAll('button.spot-pin.discover').length).toBe(0);
-    expect(h.container.querySelectorAll('button.spot-pin[data-pin="spot"]').length).toBe(CATALOGUE.length);
+    expect(h.container.querySelectorAll('button.spot-pin[data-pin="spot"]').length).toBe(TOURISM.length);
     await h.unmount();
   });
 
   it('far zoom keeps the pin and its name in the DOM so the label can fade', async () => {
     const h = await mount();
     expect(h.container.firstElementChild.className).toContain('pins-far');
-    expect(h.container.querySelectorAll('.pin-dot').length)
+    expect(h.container.querySelectorAll('.pin-badge').length)
       .toBe(h.container.querySelectorAll('button.spot-pin').length);
     const pin = h.container.querySelector('button.spot-pin');
     expect(pin.getAttribute('aria-label')).toBe('Dataset Beach');
@@ -295,7 +313,6 @@ describe('MapTab reads the shared catalogue', () => {
     expect(h.container.firstElementChild.className).not.toContain('pins-far');
     const pin = h.container.querySelector('button.spot-pin[aria-label="Dataset Beach"]');
     expect(pin.querySelector('.pin-name').textContent).toBe('Dataset Beach');
-    expect(h.container.textContent).toContain('Balingasay Headland');
     await h.unmount();
   });
 
@@ -315,17 +332,18 @@ describe('MapTab reads the shared catalogue', () => {
       { id: 'kuya', name: 'Kuya J Restaurant - SM City Rosales', lng: 120.6026, lat: 15.8782, categories: ['restaurant'] },
     ]);
     const h = await mount({ lng: 120.6026, lat: 15.8782 });
+    await clickChip(h, 'Restaurants');
     expect(labelsOf(h)).toEqual(['KFC - SM City Rosales', 'Kuya J Restaurant - SM City Rosales']);
     await h.unmount();
   });
 
-  it('drops a Mapbox discovery the catalogue already pins', async () => {
+  it('never renders a Mapbox discovery the catalogue already pins', async () => {
     sess.map = { 'lakbai.discovered': [
       { id: 'box:dup', name: 'Dataset Beach', lng: 119.8602, lat: 16.3002, categories: [], photo: null, source: 'mapbox' },
     ] };
     const h = await mount();
     expect(h.container.querySelectorAll('button.spot-pin.discover').length).toBe(0);
-    expect(h.container.querySelectorAll('button.spot-pin[data-pin="spot"]').length).toBeGreaterThan(0);
+    expect(h.container.querySelectorAll('button.spot-pin[data-pin="spot"]').length).toBe(TOURISM.length);
     await h.unmount();
   });
 });
@@ -347,10 +365,14 @@ describe('MapTab filters, location and live view', () => {
   });
 
   it('offers an unlimited distance that lifts the radius filter', async () => {
+    catalogue.fetchCatalogue.mockResolvedValueOnce([
+      { id: 'near', name: 'Near Beach', lng: 119.86, lat: 16.3, categories: ['Beach'] },
+      { id: 'far', name: 'Faraway Beach', lng: 120.6, lat: 15.75, categories: ['Beach'] },
+    ]);
     const h = await mount();
-    expect(labelsOf(h, 'discover')).toEqual(['Balingasay Headland']);
+    expect(labelsOf(h)).toEqual(['Near Beach']);
     await clickChip(h, 'All Pangasinan');
-    expect(labelsOf(h, 'discover')).toContain('Faraway Point');
+    expect(labelsOf(h)).toEqual(['Faraway Beach', 'Near Beach']);
     await h.unmount();
   });
 

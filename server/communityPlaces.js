@@ -161,15 +161,20 @@ function createStore({ fetch = globalThis.fetch, config = envConfig(), now = () 
     if (!userId) return null;
     if (emails.has(userId)) return emails.get(userId);
     let email = null;
+    let ok = false;
     try {
       const res = await fetch(config.url + '/auth/v1/admin/users/' + encodeURIComponent(userId), {
         headers: authHeaders(),
         signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
       });
       const data = await readBody(res);
+      ok = res.ok;
       if (res.ok && data && data.email) email = data.email;
     } catch { /* the queue still lists the row without a name */ }
-    emails.set(userId, email);
+    if (ok) {
+      if (emails.size >= 500) emails.delete(emails.keys().next().value);
+      emails.set(userId, email);
+    }
     return email;
   }
 

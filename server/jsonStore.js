@@ -19,11 +19,11 @@ const fs = require('fs');
 const path = require('path');
 
 const TABLE = 'admin_documents';
-const FETCH_TIMEOUT_MS = 5000;
+const FETCH_TIMEOUT_MS = 8000;
 
 function supabaseConfig(env){
-  const url = String(env.SUPABASE_URL || '').replace(/\/+$/, '');
-  const key = env.SUPABASE_SERVICE_KEY || '';
+  const url = String(env.SUPABASE_URL || '').trim().replace(/\/+$/, '');
+  const key = String(env.SUPABASE_SERVICE_KEY || '').trim();
   return url && key ? { url, key } : null;
 }
 
@@ -37,10 +37,11 @@ function supabaseConfig(env){
  * the file backend even when the .env happens to contain Supabase keys.
  */
 function usesSupabase(env){
-  if (env.LAKBAI_STORE === 'file') return false;
-  if (env.LAKBAI_STORE === 'supabase') return true;
+  const mode = String(env.LAKBAI_STORE || '').trim().toLowerCase();
+  if (mode === 'file') return false;
+  if (mode === 'supabase') return true;
   const onRender = env.RENDER === 'true' || Boolean(env.RENDER_SERVICE_ID) || Boolean(env.RENDER_SERVICE_NAME);
-  return onRender && Boolean(env.SUPABASE_URL) && Boolean(env.SUPABASE_SERVICE_KEY);
+  return onRender && Boolean(supabaseConfig(env));
 }
 
 function storeError(status, message){
@@ -49,10 +50,20 @@ function storeError(status, message){
   return e;
 }
 
+async function errorSnippet(r){
+  try {
+    if (r && typeof r.text === 'function'){
+      const txt = String(await r.text() || '').replace(/\s+/g, ' ').trim();
+      if (txt) return txt.slice(0, 200);
+    }
+  } catch { /* ignore body read error */ }
+  return '';
+}
+
 /**
  * @param {object} opts
  * @param {string} opts.name        document name (`admin_documents.name`)
- * @param {string} opts.file        JSON file used without Supabase
+ * @param {string|(()=>string)} opts.file JSON file (or resolver) used without Supabase
  * @param {object|function} [opts.defaults] empty document
  * @param {(doc:any)=>any} [opts.normalize] shape/validate a stored document
  * @param {NodeJS.ProcessEnv} [opts.env]
@@ -61,7 +72,7 @@ function storeError(status, message){
 function createJsonStore(opts = {}){
   const env = opts.env || process.env;
   const name = opts.name;
-  const file = opts.file;
+  const fileOpt = opts.file;
   const normalize = opts.normalize || (doc => doc);
   const defaults = opts.defaults === undefined ? {} : opts.defaults;
   const fetchImpl = opts.fetchImpl || globalThis.fetch;
@@ -73,6 +84,7 @@ function createJsonStore(opts = {}){
 
   const clone = v => JSON.parse(JSON.stringify(v));
   const blank = () => normalize(typeof defaults === 'function' ? defaults() : clone(defaults));
+  const resolveFile = () => (typeof fileOpt === 'function' ? fileOpt() : fileOpt);
 
   function currentBackend(){
     return usesSupabase(env) ? 'supabase' : 'file';
@@ -97,18 +109,22 @@ function createJsonStore(opts = {}){
   }
 
   function readFileDoc(){
-    try { return normalize(JSON.parse(fs.readFileSync(file, 'utf8'))); }
+    const target = resolveFile();
+    if (!target) return blank();
+    try { return normalize(JSON.parse(fs.readFileSync(target, 'utf8'))); }
     catch { return blank(); }
   }
 
   function writeFileDoc(doc){
-    const dir = path.dirname(file);
+    const target = resolveFile();
+    if (!target) throw storeError(500, 'Admin store file path is not configured.');
+    const dir = path.dirname(target);
     fs.mkdirSync(dir, { recursive: true });
     // Write then rename: a crash mid-write leaves the old document intact
     // instead of a truncated JSON file the next boot reads as empty.
-    const tmp = file + '.' + process.pid + '.tmp';
+    const tmp = `${target}.${process.pid}.${Math.random().toString(36).slice(2, 8)}.tmp`;
     fs.writeFileSync(tmp, JSON.stringify(doc, null, 2) + '\n', 'utf8');
-    fs.renameSync(tmp, file);
+    fs.renameSync(tmp, target);
   }
 
   function headers(cfg, withBody){
@@ -125,7 +141,10 @@ function createJsonStore(opts = {}){
       headers: headers(cfg, false),
       signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
     });
-    if (!r.ok) throw storeError(503, `Admin store unavailable (HTTP ${r.status}). Has migration 0006 been applied?`);
+    if (!r.ok){
+      const detail = await errorSnippet(r);
+      throw storeError(503, `Admin store unavailable (HTTP ${r.status}). Has migration 0006 been applied?${detail ? ' ' + detail : ''}`);
+    }
     const rows = await r.json();
     if (rows && rows[0]) return normalize(rows[0].doc);
     // First boot after switching backends: seed from the JSON file that shipped
@@ -142,7 +161,10 @@ function createJsonStore(opts = {}){
       body: JSON.stringify({ name, doc }),
       signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
     });
-    if (!r.ok) throw storeError(503, `Could not save admin changes (HTTP ${r.status}).`);
+    if (!r.ok){
+      const detail = await errorSnippet(r);
+      throw storeError(503, `Could not save admin changes (HTTP ${r.status}).${detail ? ' ' + detail : ''}`);
+    }
   }
 
   /** Load the remote document once. Safe to call from every route. */
@@ -176,6 +198,7 @@ function createJsonStore(opts = {}){
     const clean = clone(normalize(doc));
     if (currentBackend() === 'file'){
       writeFileDoc(clean);
+      memory = clean;
       return clone(clean);
     }
     const cfg = requireSupabaseConfig();
@@ -195,7 +218,7 @@ function createJsonStore(opts = {}){
 
   return {
     name,
-    file,
+    get file(){ return resolveFile(); },
     get backend(){ return currentBackend(); },
     read,
     write,

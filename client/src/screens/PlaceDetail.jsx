@@ -4,6 +4,7 @@ import {
   Clock, Waves, UtensilsCrossed, Music, Mountain, Landmark, User,
 } from 'lucide-react';
 import { saveFavorite, removeFavorite, listFavorites, listPlaceReviews, postReview } from '../store.js';
+import { fetchCatalogue } from '../catalogue.js';
 import { placeImage, mapboxToken } from '../staticMap.js';
 import { useAuth } from '../AuthContext.jsx';
 import { dateRange, bannerDate } from '../festival.js';
@@ -36,10 +37,30 @@ function editionText(a, b){
   return left + ' - ' + MONTHS[b.getMonth()] + ' ' + b.getDate();
 }
 
+const normKey = v => String(v || '').trim().toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+
+function findCatalogueMatch(place, list){
+  if (!place || !Array.isArray(list) || !list.length) return null;
+  if (place.id != null && place.id !== '') {
+    const byId = list.find(c => c && c.id === place.id);
+    if (byId) return byId;
+  }
+  const name = normKey(place.name);
+  if (!name) return null;
+  const town = normKey(place.town);
+  if (town) {
+    const byNameTown = list.find(c => c && normKey(c.name) === name && normKey(c.town) === town);
+    if (byNameTown) return byNameTown;
+  }
+  return list.find(c => c && normKey(c.name) === name && (!town || !normKey(c.town))) || null;
+}
+
 export default function PlaceDetail({ place, coords, hasFix = true, user, pop, showToast, openDirections }){
   const { user: authUser } = useAuth();
   const u = user || authUser;
-  const p = place || {};
+  const [freshPhotoData, setFreshPhotoData] = useState(null);
+  const [brokenImgs, setBrokenImgs] = useState({});
+  const p = freshPhotoData ? { ...(place || {}), ...freshPhotoData } : (place || {});
   const [saved, setSaved] = useState(false);
   const [saving, setSaving] = useState(false);
   const [reviews, setReviews] = useState([]);
@@ -62,6 +83,31 @@ export default function PlaceDetail({ place, coords, hasFix = true, user, pop, s
   const when = bannerDate(p)
     || (p.festival ? dateRange(p.festival) : null)
     || (p.starts instanceof Date ? editionText(p.starts, p.ends) : null);
+
+  // Refresh photo fields from the live/cached catalogue when opening a place
+  // from a stale saved item or cached Home card, without blocking initial render.
+  useEffect(() => {
+    let alive = true;
+    setFreshPhotoData(null);
+    if (!place || (!place.id && !place.name)) return undefined;
+    fetchCatalogue()
+      .then(list => {
+        if (!alive || !Array.isArray(list) || !list.length) return;
+        const match = findCatalogueMatch(place, list);
+        if (!match) return;
+        const freshPhotos = Array.isArray(match.photos) ? match.photos.filter(u => typeof u === 'string' && u.trim()) : [];
+        const freshPhoto = typeof match.photo === 'string' && match.photo.trim() ? match.photo.trim() : (freshPhotos[0] || null);
+        if (!freshPhoto && !freshPhotos.length) return;
+        setFreshPhotoData({
+          photo: freshPhoto,
+          photos: freshPhotos.length ? freshPhotos : [freshPhoto],
+          photoSource: match.photoSource !== undefined ? match.photoSource : place.photoSource,
+          photoPage: match.photoPage !== undefined ? match.photoPage : place.photoPage,
+        });
+      })
+      .catch(() => {});
+    return () => { alive = false; };
+  }, [place?.id, place?.name, place?.town]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     let alive = true;
@@ -172,8 +218,17 @@ export default function PlaceDetail({ place, coords, hasFix = true, user, pop, s
   return (
     <div style={{ flex:1, overflowY:'auto', background:'#fff' }}>
       <div style={{ position:'relative', height:250 }}>
-        {heroPhoto
-          ? <img data-testid="hero-photo" src={heroPhoto} alt={p.name} onError={e => { e.currentTarget.style.display='none'; }} style={{ width:'100%', height:'100%', objectFit:'cover' }}/>
+        {heroPhoto && !brokenImgs[heroPhoto]
+          ? (
+            <img
+              data-testid="hero-photo"
+              src={heroPhoto}
+              alt={p.name}
+              referrerPolicy="no-referrer"
+              onError={() => setBrokenImgs(prev => (prev[heroPhoto] ? prev : { ...prev, [heroPhoto]: true }))}
+              style={{ width:'100%', height:'100%', objectFit:'cover' }}
+            />
+          )
           : <PhotoPlaceholder size={34} label="Photo coming soon"/>}
 
         <button className="icon-btn" data-testid="back-btn" onClick={pop} aria-label="Back" style={{ position:'absolute', left:14, top:14, background:'#fff' }}><ArrowLeft size={18}/></button>

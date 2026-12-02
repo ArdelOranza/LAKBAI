@@ -69,3 +69,54 @@ export function writeHomeCache(user, coords, prefs, places, now = Date.now()){
 export function clearHomeCache(user){
   try { localStorage.removeItem(homeCacheKey(user)); } catch { /* ignore */ }
 }
+
+const normText = s => String(s || '').trim().toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+const nameTownKey = p => {
+  const name = normText(p?.name);
+  if (!name) return '';
+  return `${name}|${normText(p?.town || p?.hint)}`;
+};
+
+/**
+ * Overlay the latest photo metadata from the fresh catalogue onto cached or
+ * recommended places (matching by `id`, or normalized `name` + `town`).
+ */
+export function hydratePhotos(places, catalogue){
+  if (!Array.isArray(places)) return [];
+  if (!Array.isArray(catalogue) || !catalogue.length) return places;
+
+  const byId = new Map();
+  const byNameTown = new Map();
+  for (const item of catalogue){
+    if (!item || typeof item !== 'object') continue;
+    if (item.id != null && item.id !== '' && !byId.has(String(item.id))){
+      byId.set(String(item.id), item);
+    }
+    const key = nameTownKey(item);
+    if (key && !byNameTown.has(key)){
+      byNameTown.set(key, item);
+    }
+  }
+
+  return places.map(place => {
+    if (!place || typeof place !== 'object') return place;
+    const match = (place.id != null && place.id !== '' && byId.get(String(place.id)))
+      || byNameTown.get(nameTownKey(place));
+    if (!match) return place;
+
+    const hasPhotos = Array.isArray(match.photos) && match.photos.length > 0;
+    const hasPhoto = typeof match.photo === 'string' && match.photo.length > 0;
+    const photos = hasPhotos
+      ? [...match.photos]
+      : (hasPhoto ? [match.photo] : (Array.isArray(match.photos) ? [] : place.photos));
+    const photo = hasPhoto
+      ? match.photo
+      : (hasPhotos ? match.photos[0] : ('photo' in match ? match.photo : place.photo));
+    const photoSource = 'photoSource' in match ? match.photoSource : place.photoSource;
+    const photoPage = 'photoPage' in match
+      ? match.photoPage
+      : (photoSource === 'wikimedia' ? place.photoPage : undefined);
+
+    return { ...place, photos, photo, photoSource, photoPage };
+  });
+}

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { filterPlaces, matches, feeLabel } from './filters.js';
+import { filterPlaces, matches, mapMatches, feeLabel } from './filters.js';
 const A = { id:'1', name:'Patar White Beach', categories:['beach'], fees:'' };
 const B = { id:'2', name:'Sungayan Grill', categories:['restaurant'], fees:'Eco fee P60' };
 const C = { id:'3', name:'Mangunguna Festival', categories:['festival'], festival:'Oct 24 – Oct 25' };
@@ -45,6 +45,22 @@ describe('matches — the map chip vocabulary', () => {
     expect(matches(museum, 'Others')).toBe(true);
     expect(matches(B, 'Others')).toBe(false);
     expect(matches(A, 'Others')).toBe(false);
+  });
+});
+
+describe('mapMatches — what the map shows', () => {
+  it('All means tourism spots, not restaurants or lodging', () => {
+    expect(mapMatches(A, 'All')).toBe(true);            // beach
+    expect(mapMatches({ name:'Manaoag Basilica', categories:['Religious & Pilgrimage Site'] }, 'All')).toBe(true);
+    expect(mapMatches({ name:'Bolinao Museum', categories:['Historical, Museum & Cultural Heritage'] }, 'All')).toBe(true);
+    expect(mapMatches(B, 'All')).toBe(false);            // restaurant
+    expect(mapMatches({ name:'Cozy Lodge', categories:['Hotels, Resorts, Inns & Staycations'] }, 'All')).toBe(false);
+  });
+
+  it('a category chip still shows only that category', () => {
+    expect(mapMatches(B, 'Restaurants')).toBe(true);
+    expect(mapMatches(A, 'Restaurants')).toBe(false);
+    expect(mapMatches(A, 'Beaches')).toBe(true);
   });
 });
 

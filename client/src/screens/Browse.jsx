@@ -27,6 +27,7 @@ export default function Browse({ kind = 'beaches', coords, hasFix = true, push, 
   const [facet, setFacet] = useState('All');
   const [busy, setBusy] = useState(true);
   const [townOpen, setTownOpen] = useState(false);
+  const [brokenImgs, setBrokenImgs] = useState({});
   const manualTownRef = useRef(false);
 
   useEffect(() => {
@@ -153,12 +154,13 @@ export default function Browse({ kind = 'beaches', coords, hasFix = true, push, 
             >
               <div style={{ position:'relative', width:88, height:88, flex:'0 0 88px', borderRadius:12, overflow:'hidden' }}>
                 <PhotoPlaceholder size={22}/>
-                {img && (
+                {img && !brokenImgs[img] && (
                   <img
                     src={img}
                     alt={p.name}
                     loading="lazy"
-                    onError={e => { e.currentTarget.style.display = 'none'; }}
+                    referrerPolicy="no-referrer"
+                    onError={() => setBrokenImgs(prev => (prev[img] ? prev : { ...prev, [img]: true }))}
                     style={{ position:'absolute', inset:0, width:'100%', height:'100%', objectFit:'cover' }}
                   />
                 )}

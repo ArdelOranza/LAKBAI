@@ -2,18 +2,18 @@ import { apiUrl } from './apiBase.js';
 import { fetchSpots } from './spots.js';
 import { fetchCatalogue } from './catalogue.js';
 
-/** The http(s) photo urls a place list carries (admin photos ride on `photo`). */
+/** The http(s) photo urls a place list carries (admin photos ride on `photo` or `photos[0]`). */
 export function photoUrls(spots){
   return (Array.isArray(spots) ? spots : [])
-    .map(s => s && s.photo)
+    .map(s => s && (s.photo || (Array.isArray(s.photos) ? s.photos[0] : null)))
     .filter(u => typeof u === 'string' && /^https?:\/\//i.test(u));
 }
 
 /** Pre-load image urls into the browser cache. Returns how many were queued. */
 export function preloadPhotos(spots, load){
-  const put = load || (typeof Image !== 'undefined' ? (u => { const i = new Image(); i.src = u; }) : null);
+  const put = load || (typeof Image !== 'undefined' ? (u => { const i = new Image(); i.referrerPolicy = 'no-referrer'; i.src = u; }) : null);
   if (!put) return 0;
-  const urls = photoUrls(spots).slice(0, 24);
+  const urls = [...new Set(photoUrls(spots))].slice(0, 6);
   for (const u of urls){ try { put(u); } catch { /* a dead image is never fatal */ } }
   return urls.length;
 }

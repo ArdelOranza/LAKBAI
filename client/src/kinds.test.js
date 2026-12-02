@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { kindsOf } from './kinds.js';
+import { kindsOf, isTourismSpot } from './kinds.js';
 
 const has = (place, kind) => kindsOf(place).includes(kind);
 
@@ -38,5 +38,15 @@ describe('kindsOf', () => {
   it('a place can answer more than one chip honestly', () => {
     const resort = { name: 'El Puerto Marina Beach Resort', categories: ['Resort'] };
     expect(kindsOf(resort)).toEqual(expect.arrayContaining(['hotel', 'beach']));
+  });
+
+  it('tourism spots are attractions, not restaurants or lodging', () => {
+    expect(isTourismSpot({ name: 'Patar Beach', categories: ['Beach'] })).toBe(true);
+    expect(isTourismSpot({ name: 'Manaoag Basilica', categories: ['Religious & Pilgrimage Site'] })).toBe(true);
+    expect(isTourismSpot({ name: 'Bolinao Museum', categories: ['Historical, Museum & Cultural Heritage'] })).toBe(true);
+    expect(isTourismSpot({ name: 'Sungayan Grill', categories: ['Food', 'Dining'] })).toBe(false);
+    expect(isTourismSpot({ name: 'Cozy Lodge', categories: ['Hotels, Resorts, Inns & Staycations'] })).toBe(false);
+    // A beach resort is still a beach destination.
+    expect(isTourismSpot({ name: 'El Puerto Marina Beach Resort', categories: ['Resort'] })).toBe(true);
   });
 });

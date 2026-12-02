@@ -15,6 +15,7 @@ const { haversineKm, parseProximity } = require('./location.js');
 const { isAttraction } = require('./attractions.js');
 const { SPOTS } = require('./spots.js');
 const adminPhotos = require('./adminPhotos.js');
+const adminSpots = require('./adminSpots.js');
 const { decodePlusCode } = require('./pluscode.js');
 const { isWikimedia } = require('./photoHierarchy.js');
 
@@ -482,17 +483,84 @@ function readEntries(){
     }
     cache = { sig, entries };
   }
-  // Admin photo edits are applied on every read, so they show up immediately
-  // without restarting or touching the committed dataset.
+  // Admin photo edits from both adminPhotos (dataset photo overlay) and
+  // adminSpots (Tourist spots tab) are applied on every read so they show up
+  // immediately without restarting or touching the committed dataset.
+  // Only admin-managed JSON photos are layered here (never Wikimedia fallbacks).
   const overlay = adminPhotos.allPhotos();
-  if (!Object.keys(overlay).length) return cache.entries;
-  return cache.entries.map(e => overlay[e.id] ? { ...e, photos: overlay[e.id].photos.slice() } : e);
+  const hasAdminPhotos = Object.keys(overlay).length > 0;
+  const spotPhotos = adminSpotPhotos();
+  if (!hasAdminPhotos && !spotPhotos.size) return cache.entries;
+  return cache.entries.map(e => {
+    const direct = hasAdminPhotos && overlay[e.id] ? overlay[e.id].photos : null;
+    const townKey = canonicalTown(e.town);
+    let bySpot = null;
+    if (spotPhotos.size) {
+      bySpot = spotPhotos.byId.get(e.id) || spotPhotos.byKey.get(`${normalizedName(e.name)}|${townKey}`) || null;
+      if (!bySpot && townKey) {
+        const townList = spotPhotos.byTown.get(townKey);
+        if (townList) {
+          const fuzzy = townList.find(s => spotOverlayNameMatch(s.name, e.name));
+          if (fuzzy) bySpot = fuzzy.photos;
+        }
+      }
+    }
+    const photos = direct || bySpot;
+    return photos ? { ...e, photos: photos.slice() } : e;
+  });
+}
+
+const BASE_SPOT_BY_ID = new Map(SPOTS.map(s => [s.id, s]));
+
+function spotOverlayNameMatch(a, b){
+  const na = normalizedName(a), nb = normalizedName(b);
+  if (!na || !nb) return false;
+  if (na === nb) return true;
+  const wa = na.split(' ').filter(w => w.length > 2 && !STOP.has(w));
+  const wb = nb.split(' ').filter(w => w.length > 2 && !STOP.has(w));
+  if (!wa.length || !wb.length) return false;
+  const [shorter, longer] = wa.length <= wb.length ? [wa, new Set(wb)] : [wb, new Set(wa)];
+  if (shorter.length < 2) return false;
+  return shorter.every(w => longer.has(w));
+}
+
+function adminSpotPhotos(){
+  const byId = new Map();
+  const byKey = new Map();
+  const byTown = new Map();
+  const addTown = (town, name, photos) => {
+    const tk = canonicalTown(town);
+    if (!tk || !name) return;
+    if (!byTown.has(tk)) byTown.set(tk, []);
+    byTown.get(tk).push({ name, photos });
+  };
+  for (const s of adminSpots.listSpots()){
+    if (s && s.photoSource === 'json' && Array.isArray(s.photos) && s.photos.length){
+      const list = s.photos.slice();
+      if (s.id) byId.set(s.id, list);
+      const key = `${normalizedName(s.name)}|${canonicalTown(s.town)}`;
+      if (key !== '|') byKey.set(key, list);
+      addTown(s.town, s.name, list);
+      const base = s.id ? BASE_SPOT_BY_ID.get(s.id) : null;
+      if (base){
+        const baseKey = `${normalizedName(base.name)}|${canonicalTown(base.town)}`;
+        if (baseKey !== '|' && !byKey.has(baseKey)) byKey.set(baseKey, list);
+        addTown(base.town, base.name, list);
+      }
+    }
+  }
+  return { byId, byKey, byTown, size: byId.size + byKey.size };
+}
+
+function datasetSig(){
+  const files = dataFiles();
+  return `${fileSignature(files)}|v:${adminSpots.version()}:${adminPhotos.version()}`;
 }
 
 function datasetInfo(){
   const entries = readEntries();
   const files = dataFiles();
-  return { ready: entries.length > 0, file: files.join(', '), count: entries.length, sig: fileSignature(files) };
+  return { ready: entries.length > 0, file: files.join(', '), count: entries.length, sig: datasetSig() };
 }
 
 // The AI reference is exactly the files in server/data — nothing else.
@@ -957,6 +1025,7 @@ async function localRecommend(message, proximity, prefs = []){
 
 module.exports = {
   datasetInfo,
+  datasetSig,
   allEntries,
   withCoords,
   reasonFor,

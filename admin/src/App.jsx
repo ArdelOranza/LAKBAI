@@ -18,7 +18,34 @@ function toForm(spot) {
   };
 }
 
-const isHttp = v => /^https?:\/\/\S+$/i.test(String(v || '').trim());
+function isHttp(v) {
+  const s = String(v || '').trim();
+  if (!s) return false;
+  try {
+    const u = new URL(s);
+    return (u.protocol === 'http:' || u.protocol === 'https:') && Boolean(u.hostname);
+  } catch {
+    return false;
+  }
+}
+
+function validatePhotoUrls(list) {
+  const cleaned = (list || []).map(s => String(s || '').trim()).filter(Boolean).slice(0, MAX_PHOTOS);
+  const bad = cleaned.find(p => !isHttp(p));
+  if (bad) {
+    throw new Error(`Photo URLs must start with http:// or https:// (invalid: ${bad})`);
+  }
+  return cleaned;
+}
+
+function formatKind(kind) {
+  const k = String(kind || '').trim().toLowerCase();
+  if (!k) return '';
+  if (k === 'restaurants' || k === 'restaurant') return 'Restaurant';
+  if (k === 'spots' || k === 'spot') return 'Tourist spot';
+  if (k === 'attractions' || k === 'attraction') return 'Attraction';
+  return k.charAt(0).toUpperCase() + k.slice(1);
+}
 
 // --- reviewing a community submission -------------------------------------
 const NOTE_MIN = 5;
@@ -134,13 +161,26 @@ function WebSearchIcon(){
 
 function PhotoThumb({ url }) {
   const [broken, setBroken] = useState(false);
-  if (broken) return null;
+  if (broken) {
+    return (
+      <span
+        className="photo-thumb photo-thumb-broken"
+        data-testid="photo-broken"
+        title="Image failed to load. Check the URL or try another direct image link."
+        role="img"
+        aria-label="Broken image preview"
+      >
+        Broken
+      </span>
+    );
+  }
   return (
     <img
       className="photo-thumb"
       src={url}
       alt=""
       loading="lazy"
+      referrerPolicy="no-referrer"
       onError={() => setBroken(true)}
     />
   );
@@ -160,28 +200,44 @@ function PhotoFields({ photos, onChange }) {
   return (
     <>
       <div className="photo-rows" data-testid="photo-fields">
-        {photos.map((url, i) => (
-          <div className="photo-row" key={i}>
-            {isHttp(url) && <PhotoThumb key={url} url={url} />}
-            <input
-              className="input"
-              aria-label={`Photo URL ${i + 1}`}
-              data-testid={`f-photo-${i}`}
-              value={url}
-              placeholder="https://upload.wikimedia.org/…"
-              onChange={e => update(i, e.target.value)}
-            />
-            <button
-              type="button"
-              className="btn secondary"
-              data-testid={`remove-photo-${i}`}
-              aria-label={`Remove photo ${i + 1}`}
-              onClick={() => remove(i)}
-            >
-              Remove
-            </button>
-          </div>
-        ))}
+        {photos.map((url, i) => {
+          const trimmed = String(url || '').trim();
+          const valid = isHttp(trimmed);
+          return (
+            <div className="photo-row" key={i}>
+              {valid ? (
+                <PhotoThumb key={trimmed} url={trimmed} />
+              ) : trimmed ? (
+                <span
+                  className="photo-thumb photo-thumb-broken"
+                  data-testid="photo-invalid"
+                  title="Photo URL must start with http:// or https://"
+                  role="img"
+                  aria-label="Invalid photo URL"
+                >
+                  Invalid
+                </span>
+              ) : null}
+              <input
+                className="input"
+                aria-label={`Photo URL ${i + 1}`}
+                data-testid={`f-photo-${i}`}
+                value={url}
+                placeholder="https://upload.wikimedia.org/…"
+                onChange={e => update(i, e.target.value)}
+              />
+              <button
+                type="button"
+                className="btn secondary"
+                data-testid={`remove-photo-${i}`}
+                aria-label={`Remove photo ${i + 1}`}
+                onClick={() => remove(i)}
+              >
+                Remove
+              </button>
+            </div>
+          );
+        })}
       </div>
       <button
         type="button"
@@ -243,6 +299,10 @@ export default function App() {
   const selectedSub = subs.find(s => s.id === subId) || null;
   const dup = useMemo(() => duplicateGuard(selectedSub, spots, places), [selectedSub, spots, places]);
   const rows = mode === 'spots' ? spots : mode === 'restos' ? places : subs;
+  const hasMixedPlaceKinds = useMemo(
+    () => places.some(p => p.kind && String(p.kind).toLowerCase() !== 'restaurants'),
+    [places],
+  );
 
   const stats = useMemo(() => ({
     total: rows.length,
@@ -255,7 +315,7 @@ export default function App() {
     return rows.filter(s => {
       if (onlyMissing && (s.photos || []).length) return false;
       if (!term) return true;
-      return [s.name, s.town, s.address, s.district, ...(s.categories || [])].join(' ').toLowerCase().includes(term);
+      return [s.name, s.town, s.address, s.district, s.kind, ...(s.categories || [])].join(' ').toLowerCase().includes(term);
     }).sort((a, b) => String(a.name).localeCompare(String(b.name)));
   }, [rows, q, onlyMissing]);
 
@@ -311,8 +371,20 @@ export default function App() {
     setErr('');
     try {
       const { spots: list } = await api.list();
-      setSpots(list || []);
+      const nextSpots = list || [];
+      setSpots(nextSpots);
       setAuthed(true);
+      const activeKey = selectedSpotKeyRef.current;
+      if (activeKey && activeKey !== '__new__') {
+        const fresh = nextSpots.find(s => s.id === activeKey);
+        if (fresh) {
+          setForm(toForm(fresh));
+        } else {
+          selectedSpotKeyRef.current = null;
+          setSelectedId(null);
+          setForm({ ...EMPTY, photos: [] });
+        }
+      }
       await loadPendingCount();
       return true;
     } catch (e) {
@@ -347,8 +419,20 @@ export default function App() {
     try {
       const { places: list } = await api.places();
       if (placesReqRef.current !== reqId) return;
-      setPlaces(list || []);
+      const nextPlaces = list || [];
+      setPlaces(nextPlaces);
       setPlacesLoaded(true);
+      const activePlaceId = selectedPlaceIdRef.current;
+      if (activePlaceId != null) {
+        const fresh = nextPlaces.find(p => String(p.id) === String(activePlaceId));
+        if (fresh) {
+          setPlacePhotos((fresh.photos || []).slice());
+        } else {
+          selectedPlaceIdRef.current = null;
+          setPlaceId(null);
+          setPlacePhotos([]);
+        }
+      }
     } catch (e) {
       if (e?.status === 401) {
         resetAuthAndData(e.message || 'Unauthorized. Please sign in again.');
@@ -559,16 +643,18 @@ export default function App() {
       blurb: form.blurb.trim(),
       lng,
       lat,
-      photos: form.photos.map(s => s.trim()).filter(Boolean).slice(0, MAX_PHOTOS),
+      photos: validatePhotoUrls(form.photos),
     };
   }
 
   async function save() {
+    if (busy) return;
     const targetKey = selectedSpotKeyRef.current;
     const creating = isNew;
     const targetId = selectedId;
     const reqId = ++saveSpotReqRef.current;
     setErr('');
+    setNotice('');
     let payload;
     try {
       payload = buildPayload();
@@ -580,18 +666,35 @@ export default function App() {
     try {
       if (creating) {
         const { spot } = await api.create(payload);
-        setSpots(s => [...s, spot]);
-        if (saveSpotReqRef.current === reqId && selectedSpotKeyRef.current === targetKey) {
-          selectedSpotKeyRef.current = spot.id;
-          setSelectedId(spot.id);
-          setIsNew(false);
-          setForm(toForm(spot));
+        const savedSpot = {
+          ...payload,
+          ...(spot || {}),
+          photos: Array.isArray(spot?.photos) ? spot.photos : payload.photos,
+        };
+        setSpots(s => [...s, savedSpot]);
+        if (saveSpotReqRef.current === reqId) {
+          if (selectedSpotKeyRef.current === targetKey) {
+            selectedSpotKeyRef.current = savedSpot.id;
+            setSelectedId(savedSpot.id);
+            setIsNew(false);
+            setForm(toForm(savedSpot));
+          }
+          setNotice(`Saved "${savedSpot.name}".`);
         }
       } else {
         const { spot } = await api.update(targetId, payload);
-        setSpots(s => s.map(x => x.id === spot.id ? spot : x));
-        if (saveSpotReqRef.current === reqId && selectedSpotKeyRef.current === targetKey) {
-          setForm(toForm(spot));
+        const savedSpot = {
+          ...payload,
+          ...(spot || {}),
+          id: (spot && spot.id) || targetId,
+          photos: Array.isArray(spot?.photos) ? spot.photos : payload.photos,
+        };
+        setSpots(s => s.map(x => (x.id === savedSpot.id ? savedSpot : x)));
+        if (saveSpotReqRef.current === reqId) {
+          if (selectedSpotKeyRef.current === targetKey) {
+            setForm(toForm(savedSpot));
+          }
+          setNotice(`Saved "${savedSpot.name}".`);
         }
       }
     } catch (e) {
@@ -599,7 +702,7 @@ export default function App() {
         resetAuthAndData(e.message || 'Unauthorized. Please sign in again.');
         return;
       }
-      if (saveSpotReqRef.current === reqId) setErr(e.message);
+      if (saveSpotReqRef.current === reqId) setErr(e.message || 'Could not save changes.');
     } finally {
       if (saveSpotReqRef.current === reqId) setBusy(false);
     }
@@ -610,6 +713,7 @@ export default function App() {
     if (!target || busy || !confirm(`Delete "${target.name}" from the catalogue?`)) return;
     const targetId = target.id;
     setErr('');
+    setNotice('');
     setBusy(true);
     try {
       await api.remove(targetId);
@@ -620,6 +724,7 @@ export default function App() {
         setIsNew(false);
         setForm({ ...EMPTY, photos: [] });
       }
+      setNotice(`Deleted "${target.name}".`);
     } catch (e) {
       if (e?.status === 401) resetAuthAndData(e.message || 'Unauthorized. Please sign in again.');
       else setErr(e.message);
@@ -632,6 +737,7 @@ export default function App() {
     const targetKey = selectedSpotKeyRef.current;
     const reqId = ++findPhotoReqRef.current;
     setErr('');
+    setNotice('');
     setPhotoBusy(true);
     try {
       const lngStr = String(form.lng ?? '').trim();
@@ -646,10 +752,20 @@ export default function App() {
       });
       if (findPhotoReqRef.current !== reqId || selectedSpotKeyRef.current !== targetKey) return;
       if (photo?.src) {
+        let added = false;
+        let atLimit = false;
         setForm(f => {
-          if (f.photos.includes(photo.src) || f.photos.length >= MAX_PHOTOS) return f;
+          if (f.photos.includes(photo.src)) return f;
+          if (f.photos.length >= MAX_PHOTOS) {
+            atLimit = true;
+            return f;
+          }
+          added = true;
           return { ...f, photos: [...f.photos, photo.src] };
         });
+        if (added) setNotice('Added Wikimedia photo. Click "Save changes" to publish.');
+        else if (atLimit) setErr(`Maximum of ${MAX_PHOTOS} photos reached.`);
+        else setNotice('That Wikimedia photo is already in the list.');
       }
     } catch (e) {
       if (e?.status === 401) {
@@ -672,23 +788,36 @@ export default function App() {
 
   async function savePlacePhotos() {
     const targetId = placeId;
-    if (!targetId) return;
+    if (!targetId || busy) return;
+    const targetName = selectedPlace?.name || places.find(p => String(p.id) === String(targetId))?.name || 'place';
     const reqId = ++savePlaceReqRef.current;
     setErr('');
+    setNotice('');
+    let photos;
+    try {
+      photos = validatePhotoUrls(placePhotos);
+    } catch (e) {
+      setErr(e.message);
+      return;
+    }
     setBusy(true);
     try {
-      const photos = placePhotos.map(s => s.trim()).filter(Boolean).slice(0, MAX_PHOTOS);
       const { place } = await api.setPhotos(targetId, photos);
-      setPlaces(list => list.map(p => (p.id === place.id ? { ...p, photos: place.photos } : p)));
-      if (savePlaceReqRef.current === reqId && selectedPlaceIdRef.current === targetId) {
-        setPlacePhotos((place.photos || []).slice());
+      const savedId = String(place?.id ?? targetId);
+      const savedPhotos = Array.isArray(place?.photos) ? place.photos.slice() : photos;
+      setPlaces(list => list.map(p => (String(p.id) === savedId ? { ...p, photos: savedPhotos } : p)));
+      if (savePlaceReqRef.current === reqId) {
+        if (String(selectedPlaceIdRef.current) === savedId) {
+          setPlacePhotos(savedPhotos.slice());
+        }
+        setNotice(`Saved photos for "${targetName}".`);
       }
     } catch (e) {
       if (e?.status === 401) {
         resetAuthAndData(e.message || 'Unauthorized. Please sign in again.');
         return;
       }
-      if (savePlaceReqRef.current === reqId) setErr(e.message);
+      if (savePlaceReqRef.current === reqId) setErr(e.message || 'Could not save photos.');
     } finally {
       if (savePlaceReqRef.current === reqId) setBusy(false);
     }
@@ -707,7 +836,7 @@ export default function App() {
             </>
           ) : (
             <>
-              <span className="stat">{mode === 'spots' ? 'Spots' : 'Restaurants'} <b>{stats.total}</b></span>
+              <span className="stat">{mode === 'spots' ? 'Spots' : hasMixedPlaceKinds ? 'Dataset places' : 'Restaurants'} <b>{stats.total}</b></span>
               <span className="stat">With photos <b>{stats.withPhotos}</b></span>
               <span className="stat">Missing photos <b>{stats.missing}</b></span>
             </>
@@ -729,7 +858,7 @@ export default function App() {
       </div>
 
       {err && <p role="alert" data-testid="error" className="error">{err}</p>}
-      {notice && <p className="hint" data-testid="notice" role="status">{notice}</p>}
+      {notice && <p className="notice" data-testid="notice" role="status">{notice}</p>}
 
       <div className="admin-bar">
         <div className="seg" role="tablist" aria-label="Catalogue">
@@ -739,7 +868,7 @@ export default function App() {
         </div>
         {mode !== 'subs' && (
           <div className="field">
-            <input placeholder={mode === 'spots' ? 'Search spots' : 'Search restaurants'} value={q} onChange={e => setQ(e.target.value)} aria-label="Search" data-testid="search" />
+            <input placeholder={mode === 'spots' ? 'Search spots' : hasMixedPlaceKinds ? 'Search places' : 'Search restaurants'} value={q} onChange={e => setQ(e.target.value)} aria-label="Search" data-testid="search" />
           </div>
         )}
         {mode === 'subs' ? (
@@ -818,7 +947,7 @@ export default function App() {
                 </div>
 
                 {subPhoto && (
-                  <img className="photo-thumb" data-testid="sub-photo" src={subPhoto} alt={`Photo of ${selectedSub.name}`} style={{ width: '100%', height: 180, marginTop: 12 }} />
+                  <img className="photo-thumb" data-testid="sub-photo" src={subPhoto} alt={`Photo of ${selectedSub.name}`} referrerPolicy="no-referrer" style={{ width: '100%', height: 180, marginTop: 12 }} />
                 )}
                 {!subPhoto && subPhotoLoading && (
                   <div className="hint" data-testid="sub-photo-loading">Loading photo...</div>
@@ -900,7 +1029,7 @@ export default function App() {
                 <span className="row-meta">
                   {mode === 'spots'
                     ? `${s.town} · District ${s.district} · ${(s.categories || []).join(', ')}`
-                    : `${s.town}${s.address ? ' · ' + s.address : ''}`}
+                    : [formatKind(s.kind), s.town, s.address].filter(Boolean).join(' · ')}
                 </span>
                 <span className={`row-badge ${(s.photos || []).length ? 'ok' : 'miss'}`}>
                   {(s.photos || []).length ? `${s.photos.length} photo${s.photos.length === 1 ? '' : 's'}` : 'No photo yet'}
@@ -926,7 +1055,7 @@ export default function App() {
                 : placesLoading
                   ? 'Loading restaurants...'
                   : placesLoaded
-                    ? 'No restaurants match.'
+                    ? (hasMixedPlaceKinds ? 'No places match.' : 'No restaurants match.')
                     : 'Could not load restaurants.'}
             </div>
           )}
@@ -935,11 +1064,11 @@ export default function App() {
         <div data-testid="editor" className="editor">
           {mode === 'restos' ? (
             !selectedPlace ? (
-              <div className="empty">Select a restaurant on the left to add photos.</div>
+              <div className="empty">{hasMixedPlaceKinds ? 'Select a place on the left to add photos.' : 'Select a restaurant on the left to add photos.'}</div>
             ) : (
               <>
                 <h2>{selectedPlace.name}</h2>
-                <div className="hint">{selectedPlace.town}{selectedPlace.address ? ' · ' + selectedPlace.address : ''} · dataset record (read-only)</div>
+                <div className="hint">{[formatKind(selectedPlace.kind), selectedPlace.town, selectedPlace.address, 'dataset record (read-only)'].filter(Boolean).join(' · ')}</div>
 
                 <label className="input-label">Photos</label>
                 <PhotoFields photos={placePhotos} onChange={setPlacePhotos} />
