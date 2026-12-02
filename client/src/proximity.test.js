@@ -6,7 +6,7 @@
 import { describe, it, expect } from 'vitest';
 import { proximityOf } from './geo.js';
 
-// Same point the app uses as FALLBACK_CENTER (App.jsx): the Lingayen area.
+// The point the app falls back to before GPS arrives (App.jsx).
 const FALLBACK = { lng: 120.23, lat: 16.03 };
 
 describe('proximityOf', () => {

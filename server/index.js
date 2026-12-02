@@ -128,6 +128,7 @@ const { cooldownFor } = require('./aiBreaker.js');
 const { haversineKm, parseProximity } = require('./location.js');
 const adminStore = require('./adminSpots.js');
 const adminPhotos = require('./adminPhotos.js');
+const adminFestivals = require('./adminFestivals.js');
 const AI_TTL_MS = Number(process.env.AI_TTL_MS) || 15 * 60000;
 // LAKBAI_AI=off -> answer straight from the dataset with no model call at all.
 const USE_AI = String(process.env.LAKBAI_AI || '').toLowerCase() !== 'off';
@@ -593,6 +594,17 @@ app.get('/api/places', async (req, res) => {
   } catch (e) { res.status(e.status || 500).json({ error: e.message }); }
 });
 
+// The festival list the app reads: curated base + admin additions/edits, minus
+// deletions. Public because every traveller sees it; admin changes appear on the
+// next app fetch.
+app.get('/api/festivals', async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  try {
+    await adminFestivals.ready();
+    res.json({ festivals: adminFestivals.listFestivals() });
+  } catch (e) { res.status(e.status || 500).json({ error: e.message }); }
+});
+
 // --- separate admin API (see admin/ app). Token-guarded, token lives in ADMIN_TOKEN.
 app.get('/api/admin/spots', adminStore.requireAdmin, async (req, res) => {
   try { await adminStore.ready(); res.json({ spots: adminStore.listSpots() }); }
@@ -618,6 +630,29 @@ app.delete('/api/admin/spots/:id', adminStore.requireAdmin, async (req, res) => 
     clearCache();
     res.json(result);
   } catch (e) { res.status(e.status || 500).json({ error: e.message }); }
+});
+
+// --- festivals: the curated base is read-only in code; admin edits, adds and
+// deletions are an overlay persisted like the spots document.
+app.get('/api/admin/festivals', adminStore.requireAdmin, async (req, res) => {
+  try { await adminFestivals.ready(); res.json({ festivals: adminFestivals.listFestivals() }); }
+  catch (e) { res.status(e.status || 500).json({ error: e.message }); }
+});
+app.post('/api/admin/festivals', adminStore.requireAdmin, async (req, res) => {
+  try {
+    const festival = await adminFestivals.createFestival(req.body || {});
+    res.status(201).json({ festival });
+  } catch (e) { res.status(e.status || 500).json({ error: e.message }); }
+});
+app.put('/api/admin/festivals/:id', adminStore.requireAdmin, async (req, res) => {
+  try {
+    const festival = await adminFestivals.updateFestival(req.params.id, req.body || {});
+    res.json({ festival });
+  } catch (e) { res.status(e.status || 500).json({ error: e.message }); }
+});
+app.delete('/api/admin/festivals/:id', adminStore.requireAdmin, async (req, res) => {
+  try { res.json(await adminFestivals.deleteFestival(req.params.id)); }
+  catch (e) { res.status(e.status || 500).json({ error: e.message }); }
 });
 
 // --- dataset place photos: the committed dataset stays read-only, photos live in

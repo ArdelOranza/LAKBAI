@@ -35,7 +35,10 @@ import MySubmissions from './screens/MySubmissions.jsx';
 import ItineraryView from './screens/ItineraryView.jsx';
 import RouteSheet from './screens/RouteSheet.jsx';
 
-export const FALLBACK_CENTER = { lng: 120.23, lat: 16.03 };
+// DEMO LOCATION: with no GPS fix yet, the app pretends the traveller is in
+// Urdaneta City so the map, distances and nearby results have a real anchor.
+// Revert to the province centre ({ lng: 120.23, lat: 16.03 }) after the demo.
+export const FALLBACK_CENTER = { lng: 120.571, lat: 15.976 };
 
 // A live touring fix wants precision; a fallback is better than nothing when
 // the browser refuses high accuracy (desktop Wi-Fi, indoor cell towers).

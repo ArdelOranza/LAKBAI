@@ -130,6 +130,11 @@ export const api = {
   findPhoto: (payload) => req('/api/admin/photos/find', { method: 'POST', body: JSON.stringify(payload) }),
   places: () => req('/api/admin/places'),
   setPhotos: (id, photos) => req(`/api/admin/places/${encodeURIComponent(id)}/photos`, { method: 'PUT', body: JSON.stringify({ photos }) }),
+  // Festivals: curated base + admin additions/edits/deletions.
+  festivals: () => req('/api/admin/festivals'),
+  createFestival: (data) => req('/api/admin/festivals', { method: 'POST', body: JSON.stringify(data) }),
+  updateFestival: (id, data) => req(`/api/admin/festivals/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify(data) }),
+  removeFestival: (id) => req(`/api/admin/festivals/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   // Community submissions: a traveller's pending place, reviewed here. Approve
   // makes it a pin; reject needs a short reason the traveller will read.
   listSubmissions: (status = 'pending') => req('/api/admin/submissions?status=' + encodeURIComponent(status)),

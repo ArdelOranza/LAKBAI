@@ -4,6 +4,7 @@ import React from 'react';
 import { renderToString } from 'react-dom/server';
 import { createRoot } from 'react-dom/client';
 import Emergency from './Emergency.jsx';
+import { FALLBACK_CENTER } from '../App.jsx';
 
 describe('Emergency with missing coords', () => {
   it('renders the safety screen instead of crashing when coords is null', () => {
@@ -26,7 +27,7 @@ describe('Emergency hospital directions', () => {
     const root = createRoot(container);
 
     await React.act(async () => {
-      root.render(<Emergency coords={{ lng: 120.23, lat: 16.03 }} pop={() => {}} showToast={() => {}} />);
+      root.render(<Emergency coords={FALLBACK_CENTER} pop={() => {}} showToast={() => {}} />);
     });
     await React.act(async () => { await Promise.resolve(); });
 
@@ -45,7 +46,7 @@ describe('Emergency hospital directions', () => {
     const root = createRoot(container);
 
     await React.act(async () => {
-      root.render(<Emergency coords={{ lng: 120.23, lat: 16.03 }} pop={() => {}} showToast={() => {}} requestFix={requestFix} />);
+      root.render(<Emergency coords={FALLBACK_CENTER} pop={() => {}} showToast={() => {}} requestFix={requestFix} />);
     });
     await React.act(async () => { await Promise.resolve(); });
 

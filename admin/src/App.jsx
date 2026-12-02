@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { api, clearToken, getToken, onUnauthorized, setToken } from './api.js';
+import { MAX_PHOTOS, validatePhotoUrls, PhotoFields } from './PhotoFields.jsx';
+import Festivals from './Festivals.jsx';
 
 const EMPTY = { name: '', town: '', district: '1', categories: 'Beach, Nature', blurb: '', lng: '', lat: '', photos: [] };
-const MAX_PHOTOS = 20;
 
 function toForm(spot) {
   if (!spot) return { ...EMPTY, photos: [] };
@@ -16,26 +17,6 @@ function toForm(spot) {
     lat: spot.lat == null ? '' : String(spot.lat),
     photos: (spot.photos || []).slice(),
   };
-}
-
-function isHttp(v) {
-  const s = String(v || '').trim();
-  if (!s) return false;
-  try {
-    const u = new URL(s);
-    return (u.protocol === 'http:' || u.protocol === 'https:') && Boolean(u.hostname);
-  } catch {
-    return false;
-  }
-}
-
-function validatePhotoUrls(list) {
-  const cleaned = (list || []).map(s => String(s || '').trim()).filter(Boolean).slice(0, MAX_PHOTOS);
-  const bad = cleaned.find(p => !isHttp(p));
-  if (bad) {
-    throw new Error(`Photo URLs must start with http:// or https:// (invalid: ${bad})`);
-  }
-  return cleaned;
 }
 
 function formatKind(kind) {
@@ -159,99 +140,6 @@ function WebSearchIcon(){
   );
 }
 
-function PhotoThumb({ url }) {
-  const [broken, setBroken] = useState(false);
-  if (broken) {
-    return (
-      <span
-        className="photo-thumb photo-thumb-broken"
-        data-testid="photo-broken"
-        title="Image failed to load. Check the URL or try another direct image link."
-        role="img"
-        aria-label="Broken image preview"
-      >
-        Broken
-      </span>
-    );
-  }
-  return (
-    <img
-      className="photo-thumb"
-      src={url}
-      alt=""
-      loading="lazy"
-      referrerPolicy="no-referrer"
-      onError={() => setBroken(true)}
-    />
-  );
-}
-
-/** Repeatable photo rows: one URL input per photo, live preview, remove/add.
- *  Replaces the old "one URL per line" textarea so multiple photos are edited
- *  as separate fields. */
-function PhotoFields({ photos, onChange }) {
-  function update(i, value) {
-    onChange(photos.map((p, j) => (j === i ? value : p)));
-  }
-  function remove(i) {
-    onChange(photos.filter((_, j) => j !== i));
-  }
-  const atLimit = photos.length >= MAX_PHOTOS;
-  return (
-    <>
-      <div className="photo-rows" data-testid="photo-fields">
-        {photos.map((url, i) => {
-          const trimmed = String(url || '').trim();
-          const valid = isHttp(trimmed);
-          return (
-            <div className="photo-row" key={i}>
-              {valid ? (
-                <PhotoThumb key={trimmed} url={trimmed} />
-              ) : trimmed ? (
-                <span
-                  className="photo-thumb photo-thumb-broken"
-                  data-testid="photo-invalid"
-                  title="Photo URL must start with http:// or https://"
-                  role="img"
-                  aria-label="Invalid photo URL"
-                >
-                  Invalid
-                </span>
-              ) : null}
-              <input
-                className="input"
-                aria-label={`Photo URL ${i + 1}`}
-                data-testid={`f-photo-${i}`}
-                value={url}
-                placeholder="https://upload.wikimedia.org/…"
-                onChange={e => update(i, e.target.value)}
-              />
-              <button
-                type="button"
-                className="btn secondary"
-                data-testid={`remove-photo-${i}`}
-                aria-label={`Remove photo ${i + 1}`}
-                onClick={() => remove(i)}
-              >
-                Remove
-              </button>
-            </div>
-          );
-        })}
-      </div>
-      <button
-        type="button"
-        className="btn secondary"
-        data-testid="add-photo"
-        disabled={atLimit}
-        onClick={() => { if (!atLimit) onChange([...photos, '']); }}
-      >
-        {atLimit ? `Max ${MAX_PHOTOS} photos` : '+ Add photo'}
-      </button>
-    </>
-  );
-}
-
 export default function App() {
   const [token, setTokenState] = useState(getToken());
   const [spots, setSpots] = useState([]);
@@ -350,6 +238,7 @@ export default function App() {
     setSubPhotoLoading(false);
     setNoteError('');
     setNotice('');
+    setMode('spots');
     setBusy(false);
     setPhotoBusy(false);
     setSubBusy(false);
@@ -484,6 +373,12 @@ export default function App() {
     setErr('');
     setNotice('');
     loadSubs(subStatus);
+  }
+
+  function showFestivals(){
+    setMode('festivals');
+    setErr('');
+    setNotice('');
   }
 
   async function loadSubs(status = subStatus){
@@ -834,6 +729,8 @@ export default function App() {
               <span className="stat">Pending <b>{pendingCount}</b></span>
               <span className="stat">{STATUS_LABEL[subStatus]} listed <b>{subs.length}</b></span>
             </>
+          ) : mode === 'festivals' ? (
+            <span className="stat">Festivals <b>add · edit · photos</b></span>
           ) : (
             <>
               <span className="stat">{mode === 'spots' ? 'Spots' : hasMixedPlaceKinds ? 'Dataset places' : 'Restaurants'} <b>{stats.total}</b></span>
@@ -865,8 +762,9 @@ export default function App() {
           <button className={mode === 'spots' ? 'on' : ''} onClick={showSpots} data-testid="tab-spots">Tourist spots</button>
           <button className={mode === 'restos' ? 'on' : ''} onClick={showRestos} data-testid="tab-restos">Restaurants</button>
           <button className={mode === 'subs' ? 'on' : ''} onClick={showSubs} data-testid="tab-subs">Submissions{pendingCount ? ` (${pendingCount})` : ''}</button>
+          <button className={mode === 'festivals' ? 'on' : ''} onClick={showFestivals} data-testid="tab-festivals">Festivals</button>
         </div>
-        {mode !== 'subs' && (
+        {(mode === 'spots' || mode === 'restos') && (
           <div className="field">
             <input placeholder={mode === 'spots' ? 'Search spots' : hasMixedPlaceKinds ? 'Search places' : 'Search restaurants'} value={q} onChange={e => setQ(e.target.value)} aria-label="Search" data-testid="search" />
           </div>
@@ -895,14 +793,20 @@ export default function App() {
             ))}
           </div>
         ) : (
-          <div className="seg" role="tablist" aria-label="Photo filter">
-            <button className={!onlyMissing ? 'on' : ''} onClick={() => setOnlyMissing(false)}>All</button>
-            <button className={onlyMissing ? 'on' : ''} onClick={() => setOnlyMissing(true)} data-testid="missing-filter">Missing photos</button>
-          </div>
+          (mode === 'spots' || mode === 'restos') && (
+            <div className="seg" role="tablist" aria-label="Photo filter">
+              <button className={!onlyMissing ? 'on' : ''} onClick={() => setOnlyMissing(false)}>All</button>
+              <button className={onlyMissing ? 'on' : ''} onClick={() => setOnlyMissing(true)} data-testid="missing-filter">Missing photos</button>
+            </div>
+          )
         )}
         {mode === 'spots' && <button className="btn" onClick={createNew} data-testid="create">New site</button>}
-        <button className="btn secondary" onClick={mode === 'spots' ? load : mode === 'restos' ? loadPlaces : () => loadSubs()} data-testid="refresh">Refresh</button>
+        {mode !== 'festivals' && (
+          <button className="btn secondary" onClick={mode === 'spots' ? load : mode === 'restos' ? loadPlaces : () => loadSubs()} data-testid="refresh">Refresh</button>
+        )}
       </div>
+
+      {mode === 'festivals' && <Festivals/>}
 
       {mode === 'subs' && (
         <div className="workspace">
@@ -1015,7 +919,7 @@ export default function App() {
         </div>
       )}
 
-      {mode !== 'subs' && (<div className="workspace">
+      {mode !== 'subs' && mode !== 'festivals' && (<div className="workspace">
         <div data-testid="list" className="list">
           {filtered.map(s => (
             <div className="row-wrap" key={s.id}>

@@ -13,7 +13,8 @@ import { haversineKm, formatDistance, proximityOf } from '../geo.js';
 import { saveFavorite } from '../store.js';
 // User comes from the shell via props (App.jsx screenProps): single source, no context shadow.
 import { dateRange, bannerDate } from '../festival.js';
-import { upcomingFestivals, FESTIVALS } from '../festivals.js';
+import { upcomingFestivals } from '../festivals.js';
+import { fetchFestivals, readCachedFestivals } from '../festivalSource.js';
 import { feeLabel } from '../filters.js';
 import { PhotoPlaceholder } from '../ui.jsx';
 import { placeImage, mapboxToken } from '../staticMap.js';
@@ -93,9 +94,17 @@ export default function Home({ coords, hasFix, push, showToast, setTab, user }){
   const [recs, setRecs] = useState(() => localFeed(user, coords, readLocalPrefs(user), hasRealFix)?.places || []);
   const [busy, setBusy] = useState(false);
   const [event, setEvent] = useState(null);
-  // Fallback banner: the next festival from the curated dataset, so the card is
-  // never empty when no recommendation happens to carry a festival string.
-  const [upcoming] = useState(() => upcomingFestivals(FESTIVALS, new Date())[0] || null);
+  // Fallback banner: the next festival from the cached/server list, so the card
+  // is never empty when no recommendation happens to carry a festival string.
+  const [upcoming, setUpcoming] = useState(() => upcomingFestivals(readCachedFestivals(), new Date())[0] || null);
+
+  useEffect(() => {
+    let alive = true;
+    fetchFestivals().then(list => {
+      if (alive) setUpcoming(upcomingFestivals(list, new Date())[0] || null);
+    });
+    return () => { alive = false; };
+  }, []);
   const [listening, setListening] = useState(false);
   const [catalogue, setCatalogue] = useState(null);
   const [brokenImgs, setBrokenImgs] = useState({});

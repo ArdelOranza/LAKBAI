@@ -1,8 +1,9 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { ArrowLeft, Plus, MapPin, Radio } from 'lucide-react';
 import { useAuth } from '../AuthContext.jsx';
 import { saveFavorite } from '../store.js';
-import { upcomingFestivals, monthOrNextFestivals, FESTIVALS } from '../festivals.js';
+import { upcomingFestivals, monthOrNextFestivals } from '../festivals.js';
+import { fetchFestivals, readCachedFestivals } from '../festivalSource.js';
 import { haversineKm, formatDistance } from '../geo.js';
 import { PhotoPlaceholder } from '../ui.jsx';
 
@@ -24,9 +25,18 @@ export default function Events({ coords, hasFix = true, push, pop, showToast }){
   const { user } = useAuth();
   const now = useMemo(() => new Date(), []);
   const [scope, setScope] = useState('All');
+  // Start from the cached/bundled list so the screen paints instantly, then
+  // swap in the server list (admin additions/deletions/edits).
+  const [festivalList, setFestivalList] = useState(() => readCachedFestivals());
 
-  const all = useMemo(() => upcomingFestivals(FESTIVALS, now), [now]);
-  const month = useMemo(() => monthOrNextFestivals(FESTIVALS, now), [now]);
+  useEffect(() => {
+    let alive = true;
+    fetchFestivals().then(list => { if (alive) setFestivalList(list); });
+    return () => { alive = false; };
+  }, []);
+
+  const all = useMemo(() => upcomingFestivals(festivalList, now), [festivalList, now]);
+  const month = useMemo(() => monthOrNextFestivals(festivalList, now), [festivalList, now]);
   const rows = scope === 'This Month' ? month.rows : all;
   const featured = rows[0] || null;
   const listRows = featured ? rows.slice(1) : rows;
