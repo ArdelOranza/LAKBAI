@@ -1,4 +1,4 @@
-import { kindsOf } from './kinds.js';
+import { kindsOf, isTourismSpot } from './kinds.js';
 
 const FOOD = /restaurant|restobar|food|caf[eé]|coffee|grill|dining|diner|\beat\b|eatery|kitchen|kainan|carinderia|bakery|bakeshop|milk tea|buffet|fast ?food|culinary|pizza|pasta|sushi|ramen|bbq|barbecue|(?:korean|japanese|italian|asian)\s+(?:food|dining|restaurant|grill|bbq|barbecue|cuisine|kitchen|eatery|bistro|buffet|noodles?)|cuisine/i;
 const EVENT = /festival|event/i;
@@ -34,6 +34,15 @@ export function matches(place, label){
   if (label === 'Others') return kinds.length === 1 && kinds[0] === 'other';
   const want = CHIP[label];
   return want ? kinds.includes(want) : true;
+}
+/**
+ * What the map's chips show. "All" is not "everything": it is the tourism
+ * spots, so a restaurant pin never appears under All. A named chip keeps the
+ * same honest per-category meaning as `matches`.
+ */
+export function mapMatches(place, label){
+  if (label === 'All') return isTourismSpot(place);
+  return matches(place, label);
 }
 export function filterPlaces(places, kind){
   const ps = places || [];

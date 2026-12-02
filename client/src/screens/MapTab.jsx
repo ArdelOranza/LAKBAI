@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Search, Umbrella, UtensilsCrossed, MapPin, LocateFixed, BedDouble, MapPinPlus, Church, Shapes } from 'lucide-react';
-import { sessionGet } from '../sessionCache.js';
-import { matches } from '../filters.js';
+import { Search, Umbrella, UtensilsCrossed, Coffee, MapPin, LocateFixed, BedDouble, MapPinPlus, Church, Shapes, Landmark, Trees, ShoppingBag, Mountain, Building2, Droplets } from 'lucide-react';
+import { mapMatches } from '../filters.js';
+import { kindsOf } from '../kinds.js';
+import { PIN_DETAIL_ZOOM, pinTier, densityFor } from '../mapDensity.js';
 import { fetchCatalogue } from '../catalogue.js';
 import { haversineKm } from '../geo.js';
 import { FALLBACK_CENTER } from '../App.jsx';
@@ -16,12 +17,6 @@ import AddPlace from './AddPlace.jsx';
 const RADII = [[null,'All Pangasinan'],[1,'1 km'],[5,'Within 5 km'],[10,'10 km']];
 const RADIUS_ZOOM = { 1: 13, 5: 11.5, 10: 10.5 };
 const ALL_ZOOM = 9.5;
-// Below this zoom the map is a city/region view: 80 name labels turn into a
-// wall. Pins stay, names wait until the traveler is close enough to read them.
-const PIN_DETAIL_ZOOM = 12.5;
-// The far pin is 32 px tall and the marker box is centred on the coordinate, so
-// the whole pin is lifted by half its height for the tip to touch the place.
-const FAR_PIN_OFFSET = [0, -16];
 const easeOut = t => 1 - Math.pow(1 - t, 3);
 const FILTERS = [
   ['All', MapPin],
@@ -38,24 +33,54 @@ function shortName(name){
   return n.length > 22 ? n.slice(0, 21).trimEnd() + '…' : n;
 }
 
+// Google-Maps behaviour for a close-view pin: a place with a photo keeps the
+// photo; a place without one (or whose photo fails) shows a coloured circular
+// category badge with a white glyph, like the POI badges in Google Maps.
+// Far pins are untouched — they stay teardrop dots.
+const ICONS = {
+  beach: Umbrella, food: UtensilsCrossed, cafe: Coffee, hotel: BedDouble,
+  church: Church, museum: Landmark, park: Trees, shopping: ShoppingBag,
+  nature: Mountain, water: Droplets, civic: Building2, other: MapPin,
+};
+/** The closest Google-Maps POI category: an icon key plus a colour tone. */
+function poiOf(place){
+  const p = place || {};
+  const hay = [p.name, ...(p.categories || []), ...(p.tags || [])].join(' ').toLowerCase();
+  const kinds = kindsOf(p);
+  if (kinds.includes('church')) return { icon: 'church', tone: 'church' };
+  if (kinds.includes('restaurant')){
+    return /caf[eé]|coffee|milk ?tea|tea house|bakery|bakeshop|patisserie/.test(hay)
+      ? { icon: 'cafe', tone: 'food' }
+      : { icon: 'food', tone: 'food' };
+  }
+  if (kinds.includes('hotel')) return { icon: 'hotel', tone: 'hotel' };
+  if (kinds.includes('beach')) return { icon: 'beach', tone: 'beach' };
+  if (/museum/.test(hay)) return { icon: 'museum', tone: 'culture' };
+  if (/park|plaza|garden|grounds|memorial|playground/.test(hay)) return { icon: 'park', tone: 'park' };
+  if (/mall|shopping|market|store|merchandise|commercial|boutique|pasalubong/.test(hay)) return { icon: 'shopping', tone: 'shopping' };
+  if (/water|treatment|dam|reservoir|river|falls?|spring/.test(hay)) return { icon: 'water', tone: 'nature' };
+  if (/cave|island|mountain|nature|forest|protected|lagoon|reef|marine/.test(hay)) return { icon: 'nature', tone: 'nature' };
+  if (/heritage|historical|cultural|ancestral|shrine|monument/.test(hay)) return { icon: 'museum', tone: 'culture' };
+  if (/hall|government|office|barangay|civic|capitol|municipal|terminal|station|school|university/.test(hay)) return { icon: 'civic', tone: 'civic' };
+  return { icon: 'other', tone: 'other' };
+}
+
 /**
- * Google-Maps-style marker, two states on the same map coordinate:
- *  - far zoom: a compact teardrop pin whose tip marks the spot, so 80 of them
- *    stay readable;
- *  - close view: a round photo bubble with the name to the right.
- * Both keep anchor="center" on the marker; the far pin is lifted by half its
- * height instead, so its tip (not its box) lands on the coordinate.
- *
- * No category icon sits on the head: a little umbrella or fork made the map
- * look like a toy and said less than the name pill beside it. A place with a
- * real photo shows the photo; a place without one shows a clean dot.
+ * Google-Maps-style marker: a round badge centred on the place, with the name
+ * beside it.
+ *  - far zoom: a compact coloured circle with a white category glyph;
+ *  - close view: a larger badge where a real photo wins, otherwise the glyph.
+ * Both keep anchor="center", so the badge itself marks the coordinate.
  */
-function PinMark({ photo, bubble }){
+function PinMark({ photo, bubble, poi = { icon: 'other', tone: 'other' } }){
+  const [failedSrc, setFailedSrc] = useState(null);
+  const showPhoto = Boolean(photo) && failedSrc !== photo;
+  const Glyph = ICONS[poi.icon] || MapPin;
+  const glyph = <Glyph className="pin-glyph" size={bubble ? 17 : 15} strokeWidth={2.5} aria-hidden="true"/>;
   if (bubble){
     return (
-      <span className={'pin-bubble' + (photo ? ' has-photo' : '')} aria-hidden="true">
-        <span className="pin-core"/>
-        {photo && (
+      <span className={'pin-bubble' + (showPhoto ? ' has-photo' : ' k-' + poi.tone)} aria-hidden="true">
+        {showPhoto ? (
           <img
             key={photo}
             className="pin-photo"
@@ -64,34 +89,15 @@ function PinMark({ photo, bubble }){
             loading="lazy"
             decoding="async"
             referrerPolicy="no-referrer"
-            onLoad={e => { e.currentTarget.style.display = ''; }}
-            onError={e => { e.currentTarget.style.display = 'none'; }}
+            onError={() => setFailedSrc(photo)}
           />
-        )}
+        ) : glyph}
       </span>
     );
   }
   return (
-    <span className={'pin-dot' + (photo ? ' has-photo' : '')} aria-hidden="true">
-      <svg className="pin-shape" viewBox="0 0 24 32" focusable="false">
-        <path d="M12 0C5.373 0 0 5.373 0 12c0 8 12 20 12 20s12-12 12-20C24 5.373 18.627 0 12 0Z"/>
-      </svg>
-      <span className="pin-face">
-        <span className="pin-core"/>
-        {photo && (
-          <img
-            key={photo}
-            className="pin-photo"
-            src={photo}
-            alt=""
-            loading="lazy"
-            decoding="async"
-            referrerPolicy="no-referrer"
-            onLoad={e => { e.currentTarget.style.display = ''; }}
-            onError={e => { e.currentTarget.style.display = 'none'; }}
-          />
-        )}
-      </span>
+    <span className={'pin-badge k-' + poi.tone} aria-hidden="true">
+      {glyph}
     </span>
   );
 }
@@ -168,6 +174,10 @@ export default function MapTab({ coords, push, showToast, user, setTab, openDire
   // The close-view flag also decides whether pins may carry a photo, so it is
   // real state (one render per threshold crossing), not only a CSS class.
   const [detailed, setDetailed] = useState(false);
+  // How many pins the current zoom can carry: 0 far, 1 mid, 2 close. This is
+  // what keeps a province view clean instead of showing all 136 places at once.
+  const [tier, setTier] = useState(() => pinTier(RADIUS_ZOOM[5]));
+  const tierRef = useRef(tier);
   const viewRef = useRef(viewport);
   const mapRef = useRef(null);
   const shellRef = useRef(null);
@@ -184,6 +194,16 @@ export default function MapTab({ coords, push, showToast, user, setTab, openDire
     detailedRef.current = on;
     setDetailed(on);
     shellRef.current?.classList.toggle('pins-far', !on);
+  }
+
+  /** Track the zoom tier (and the close-view flag) from one zoom value. */
+  function markZoom(zoom){
+    const next = pinTier(zoom);
+    if (next !== tierRef.current){
+      tierRef.current = next;
+      setTier(next);
+    }
+    markDetail(zoom >= PIN_DETAIL_ZOOM);
   }
 
   function scheduleDeclutter(){
@@ -212,8 +232,7 @@ export default function MapTab({ coords, push, showToast, user, setTab, openDire
   function onViewChange(v){
     bindMapEvents();
     viewRef.current = v;
-    const detail = v.zoom >= PIN_DETAIL_ZOOM;
-    if (detail !== detailedRef.current) markDetail(detail);
+    markZoom(v.zoom);
     scheduleDeclutter();
   }
 
@@ -227,9 +246,12 @@ export default function MapTab({ coords, push, showToast, user, setTab, openDire
         map.once('moveend', scheduleDeclutter);
       }
       map.easeTo({ center, ...(zoom != null ? { zoom } : {}), duration: 560, easing: easeOut });
+      // A controlled map can suppress its own `move` echo, so trust the zoom we
+      // just asked for: the pin state must follow the radius tap immediately.
+      if (zoom != null) markZoom(zoom);
       return;
     }
-    if (zoom != null) markDetail(zoom >= PIN_DETAIL_ZOOM);
+    if (zoom != null) markZoom(zoom);
     setViewport(next);
     scheduleDeclutter();
   }
@@ -357,38 +379,34 @@ export default function MapTab({ coords, push, showToast, user, setTab, openDire
     return km == null || km <= radius;
   };
   // Places without coordinates can't be pinned — drop them, never render an
-  // invalid marker.
-  const filtered = useMemo(() => places.filter(p => Number.isFinite(p.lng) && Number.isFinite(p.lat) && matches(p, filter) && withinRadius(p)), [places, filter, radius, hasFix, coords?.lng, coords?.lat]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  // U14-B: Mapbox-discovered places (from SearchResults) join the live map,
-  // visibly distinct, under the same radius and chip filters.
-  const discovered = useMemo(() => {
-    const list = sessionGet('lakbai.discovered');
-    return Array.isArray(list) ? list : [];
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps — session snapshot per mount
-  const filteredDiscover = useMemo(() =>
-    discovered.filter(p => Number.isFinite(p.lng) && Number.isFinite(p.lat) && matches(p, filter) && withinRadius(p)),
-  [discovered, filter, radius, hasFix, coords?.lng, coords?.lat]); // eslint-disable-line react-hooks/exhaustive-deps
+  // invalid marker. "All" means tourism spots (beach / church / other), so a
+  // restaurant or hotel pin only appears under its own chip.
+  const filtered = useMemo(() => places.filter(p => Number.isFinite(p.lng) && Number.isFinite(p.lat) && mapMatches(p, filter) && withinRadius(p)), [places, filter, radius, hasFix, coords?.lng, coords?.lat]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // One pin per place. The catalogue already reconciles the curated spots with
-  // the dataset (that is the whole point of the union), but a Mapbox discovery
-  // can still be a place the catalogue pins, so the discovery layer yields.
-  // Mall tenants never merge: proximity alone cannot tell one business from
-  // the next.
+  // the dataset (that is the whole point of the union), but the same building
+  // can still arrive twice. Mall tenants never merge: proximity alone cannot
+  // tell one business from the next.
   const shown = useMemo(
-    () => mergePins({ spots: filtered, discover: filteredDiscover }),
-    [filtered, filteredDiscover],
+    () => mergePins({ spots: filtered }),
+    [filtered],
+  );
+
+  // Zoom decides how many pins the map can carry. The far view keeps the most
+  // prominent places spread across towns; zooming in reveals the rest.
+  const pins = useMemo(
+    () => densityFor(shown.spots, tier),
+    [shown, tier],
   );
 
   // Close the popup only when its place is genuinely gone from the visible
-  // set (filtered out, or moved beyond the chosen radius). A GPS jitter tick
-  // that keeps the same place visible leaves it open.
+  // set (filtered out, moved beyond the radius, or thinned out at this zoom).
+  // A GPS jitter tick that keeps the same place visible leaves it open.
   useEffect(() => {
     if (!selectedSpot) return;
-    const visible = shown.spots.some(s => s.id === selectedSpot.id)
-      || shown.discover.some(p => p.id === selectedSpot.id);
+    const visible = pins.some(s => s.id === selectedSpot.id);
     if (!visible) setSelectedSpot(null);
-  }, [shown, selectedSpot]);
+  }, [pins, selectedSpot]);
 
   return (
     <div ref={shellRef} className="pins-far" style={{ position:'relative', flex:1, minHeight:0, display:'flex', flexDirection:'column' }}>
@@ -426,29 +444,19 @@ export default function MapTab({ coords, push, showToast, user, setTab, openDire
             </MarkerContent>
           </MapMarker>
         )}
-        {shown.spots.map(s => {
+        {pins.map(s => {
           const active = selectedSpot && selectedSpot.id === s.id;
           return (
-            <MapMarker key={'spot-' + s.id} longitude={s.lng} latitude={s.lat} anchor="center" offset={detailed ? undefined : FAR_PIN_OFFSET} onClick={() => selectSpot(s)}>
+            <MapMarker key={'spot-' + s.id} longitude={s.lng} latitude={s.lat} anchor="center" onClick={() => selectSpot(s)}>
               <MarkerContent>
                 <button className={'spot-pin' + (detailed ? ' bubble' : '') + (active ? ' active' : '')} data-pin="spot" title={s.name} aria-label={s.name}>
-                  <PinMark photo={pinPhoto(s, detailed)} bubble={detailed}/>
+                  <PinMark photo={pinPhoto(s, detailed)} bubble={detailed} poi={poiOf(s)}/>
                   <span className="pin-name">{active ? s.name : shortName(s.name)}</span>
                 </button>
               </MarkerContent>
             </MapMarker>
           );
         })}
-        {shown.discover.map(p => (
-          <MapMarker key={p.id} longitude={p.lng} latitude={p.lat} anchor="center" offset={detailed ? undefined : FAR_PIN_OFFSET} onClick={() => push({ name:'detail', place:p })}>
-            <MarkerContent>
-              <button type="button" className={'spot-pin discover' + (detailed ? ' bubble' : '')} data-pin="discover" title={p.name + ' — discovered via Mapbox'} aria-label={p.name}>
-                <PinMark photo={pinPhoto(p, detailed)} bubble={detailed}/>
-                <span className="pin-name">{shortName(p.name)}</span>
-              </button>
-            </MarkerContent>
-          </MapMarker>
-        ))}
       </Map>
 
       <div style={{ position:'absolute', top:12, left:12, right:12, zIndex:20, background:'rgba(255,255,255,.97)', borderRadius:999, padding:'11px 16px', boxShadow:'0 10px 24px -14px rgba(15,23,42,.3)', display:'flex', alignItems:'center', gap:8, cursor:'pointer' }} onClick={() => push({ name:'search', query:'' })} role="button" tabIndex={0} onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); push({ name:'search', query:'' }); } }}>
@@ -468,7 +476,7 @@ export default function MapTab({ coords, push, showToast, user, setTab, openDire
           {RADII.map(([km, label]) => <Chip key={String(km)} active={radius === km} onClick={() => pickRadius(km)} testid={'radius-' + (km == null ? 'all' : km)}>{label}</Chip>)}
         </div>
         {busy && <div style={{ justifySelf:'start' }}><span className="shimmer chip" style={{ background:'#fff' }}>Loading nearby…</span></div>}
-        {!busy && !shown.spots.length && !shown.discover.length && (
+        {!busy && !shown.spots.length && (
           <div style={{ display:'grid', gap:6, justifyItems:'start' }}>
             <span className="chip" style={{ background:'#fff' }}>No stops here yet — widen the radius.</span>
             <button type="button" data-testid="add-place-link" onClick={() => setAddOpen(true)} style={{ background:'none', border:'none', padding:'2px 4px', fontSize:12.5, fontWeight:600, color:'var(--primary)' }}>
@@ -476,9 +484,9 @@ export default function MapTab({ coords, push, showToast, user, setTab, openDire
             </button>
           </div>
         )}
-        {!busy && (shown.spots.length + shown.discover.length) > 0 && (
+        {!busy && shown.spots.length > 0 && (
           <div style={{ justifySelf:'start' }}>
-            <span className="chip" style={{ background:'#fff' }}>{shown.spots.length + shown.discover.length} place{(shown.spots.length + shown.discover.length) === 1 ? '' : 's'}{filter === 'All' ? '' : ' · ' + filter.toLowerCase()}</span>
+            <span className="chip" style={{ background:'#fff' }}>{shown.spots.length} place{shown.spots.length === 1 ? '' : 's'}{filter === 'All' ? '' : ' · ' + filter.toLowerCase()}{pins.length < shown.spots.length ? ` · ${pins.length} shown` : ''}</span>
           </div>
         )}
       </div>

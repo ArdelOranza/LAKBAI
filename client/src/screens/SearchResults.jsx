@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { ArrowLeft, Search, Mic, Star, MapPin, ChevronRight, Compass, X } from 'lucide-react';
+import { ArrowLeft, Search, Mic, Star, MapPin, ChevronRight, X } from 'lucide-react';
 import { recommend } from '../api.js';
 import { apiUrl } from '../apiBase.js';
 import { fetchCatalogue } from '../catalogue.js';
@@ -317,7 +317,7 @@ export default function SearchResults({ query, coords, hasFix = true, push, pop,
   const activeKindLabel = (KINDS.find(([, k]) => k === kind)?.[0] || 'matching').toLowerCase();
 
   return (
-    <div style={{ flex:1, overflowY:'auto' }}>
+    <div className="search-screen">
       <div className="search-head">
         <button className="icon-btn" data-testid="back-btn" onClick={pop} aria-label="Back"><ArrowLeft size={18}/></button>
         <div className="search-pill">
@@ -386,7 +386,16 @@ export default function SearchResults({ query, coords, hasFix = true, push, pop,
           </p>
         )}
         {shown.map(p => {
-          const dist = (hasFix && hasValidCoords) ? formatDistance(haversineKm(coords.lng, coords.lat, p.lng, p.lat)) : '';
+          // Distance is a property of the card, not of a successful GPS handshake:
+          // the map already centres on the same coords (the fallback province
+          // centre before a fix arrives), so hiding the line left a hole in the
+          // mockup layout. Compute it whenever both points are real numbers.
+          const placeLng = Number(p.lng), placeLat = Number(p.lat);
+          const hasPlaceCoords = p.lng != null && p.lng !== '' && p.lat != null && p.lat !== ''
+            && Number.isFinite(placeLng) && Number.isFinite(placeLat);
+          const dist = (hasValidCoords && hasPlaceCoords)
+            ? formatDistance(haversineKm(coords.lng, coords.lat, placeLng, placeLat))
+            : '';
           const thumb = placeImage(p, mapboxToken());
           const rating = Number(p.rating);
           const locationText = cleanLocation(p);
@@ -403,7 +412,7 @@ export default function SearchResults({ query, coords, hasFix = true, push, pop,
               onKeyDown={e => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); push({ name:'detail', place:p }); } }}
             >
               <div className="result-thumb">
-                <PhotoPlaceholder size={28}/>
+                <PhotoPlaceholder size={24}/>
                 {thumb && (
                   <img
                     src={thumb}
@@ -414,12 +423,6 @@ export default function SearchResults({ query, coords, hasFix = true, push, pop,
                     onError={e => { e.currentTarget.style.display = 'none'; }}
                   />
                 )}
-                <div className="result-thumb-shade" aria-hidden="true"/>
-                {p.source === 'mapbox' && (
-                  <span data-testid="discover-tag" className="result-tag">
-                    <Compass size={10} strokeWidth={2.4}/>Discovered
-                  </span>
-                )}
                 {rating > 0 && (
                   <span className="result-rating" aria-label={`Rated ${rating}`}>
                     <Star size={11} fill="currentColor" strokeWidth={0}/>
@@ -429,23 +432,19 @@ export default function SearchResults({ query, coords, hasFix = true, push, pop,
               </div>
 
               <div className="result-main">
-                {(cat || fee) && (
-                  <div className="result-kicker-row">
-                    <span className="result-cat">{cat || 'Place'}</span>
-                    {fee && (
-                      <span className={'result-fee' + (fee === 'Free' ? ' is-free' : '')}>{fee}</span>
-                    )}
-                  </div>
+                {(fee || cat) && (
+                  <span className={'result-fee' + (fee === 'Free' ? ' is-free' : '')}>{fee || cat}</span>
                 )}
-
                 <b className="result-name">{p.name}</b>
-
-                <div className="result-meta">
-                  <span className="result-addr">
-                    <MapPin size={12} strokeWidth={2.1} aria-hidden="true"/>
-                    <span>{locationText}</span>
-                  </span>
-                  {dist && <span className="result-dist">{dist}</span>}
+                <span className="result-sub">{locationText}</span>
+                <div className="result-foot">
+                  {dist && (
+                    <span className="result-dist">
+                      <MapPin size={13} strokeWidth={2.1} aria-hidden="true"/>
+                      {dist} away
+                    </span>
+                  )}
+                  <span className="result-go" aria-hidden="true"><ChevronRight size={16}/></span>
                 </div>
               </div>
             </article>
