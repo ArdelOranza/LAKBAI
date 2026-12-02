@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { FESTIVALS, nextOccurrence, upcomingFestivals, thisMonthFestivals, monthOrNextFestivals } from './festivals.js';
+import { FESTIVALS, nextOccurrence, upcomingFestivals, thisMonthFestivals, monthOrNextFestivals, nearestUpcomingFestival } from './festivals.js';
 
 const make = (month, day, endMonth = month, endDay = day) => ({
   id: `f-${month}-${day}`, name: 'Fest', town: 'Bolinao',
@@ -39,6 +39,44 @@ describe('upcomingFestivals', () => {
     expect(row.starts.getMonth()).toBe(3);
     expect(row.ends.getMonth()).toBe(4);
     expect(row.ends.getDate()).toBe(1);
+  });
+});
+
+describe('nearestUpcomingFestival', () => {
+  const at = (id, month, day, lng, lat) => ({
+    id, name: id, town: id, month, day, endMonth: month, endDay: day, lng, lat,
+  });
+  const TRAVELLER = { lng: 120.571, lat: 15.976 }; // Urdaneta City
+
+  it('picks the nearest festival when several start on the same date', () => {
+    const far = at('far', 12, 8, 120.33, 16.04);   // Dagupan
+    const near = at('near', 12, 8, 120.572, 15.976); // next door
+    const out = nearestUpcomingFestival([far, near], new Date(2026, 10, 1, 9), TRAVELLER);
+    expect(out.id).toBe('near');
+  });
+
+  it('still picks the soonest date even when a later one is nearer', () => {
+    const soon = at('soon', 12, 1, 120.33, 16.04);
+    const later = at('later', 12, 8, 120.572, 15.976);
+    const out = nearestUpcomingFestival([soon, later], new Date(2026, 10, 1, 9), TRAVELLER);
+    expect(out.id).toBe('soon');
+  });
+
+  it('keeps list order when there are no coordinates to compare', () => {
+    const first = at('first', 12, 8, 120.33, 16.04);
+    const second = at('second', 12, 8, 120.572, 15.976);
+    expect(nearestUpcomingFestival([first, second], new Date(2026, 10, 1, 9), null).id).toBe('first');
+  });
+
+  it('skips tied festivals with no location when a located one is available', () => {
+    const nowhere = { id: 'nowhere', name: 'No map', town: 'Urdaneta City', month: 12, day: 8, endMonth: 12, endDay: 8 };
+    const far = at('far', 12, 8, 120.33, 16.04);
+    const near = at('near', 12, 8, 120.572, 15.976);
+    expect(nearestUpcomingFestival([nowhere, far, near], new Date(2026, 10, 1, 9), TRAVELLER).id).toBe('near');
+  });
+
+  it('returns null for an empty list', () => {
+    expect(nearestUpcomingFestival([], new Date(2026, 10, 1, 9), TRAVELLER)).toBeNull();
   });
 });
 

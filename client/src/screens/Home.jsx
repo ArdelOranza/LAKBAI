@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   MapPin, Search, Mic, Umbrella, UtensilsCrossed, Soup, CalendarDays,
   ArrowRight, Plus, Star,
@@ -13,7 +13,7 @@ import { haversineKm, formatDistance, proximityOf } from '../geo.js';
 import { saveFavorite } from '../store.js';
 // User comes from the shell via props (App.jsx screenProps): single source, no context shadow.
 import { dateRange, bannerDate } from '../festival.js';
-import { upcomingFestivals } from '../festivals.js';
+import { nearestUpcomingFestival } from '../festivals.js';
 import { fetchFestivals, readCachedFestivals } from '../festivalSource.js';
 import { feeLabel } from '../filters.js';
 import { PhotoPlaceholder } from '../ui.jsx';
@@ -96,15 +96,19 @@ export default function Home({ coords, hasFix, push, showToast, setTab, user }){
   const [event, setEvent] = useState(null);
   // Fallback banner: the next festival from the cached/server list, so the card
   // is never empty when no recommendation happens to carry a festival string.
-  const [upcoming, setUpcoming] = useState(() => upcomingFestivals(readCachedFestivals(), new Date())[0] || null);
+  // Ties on the same start date are broken by distance to the traveller.
+  const [festivalList, setFestivalList] = useState(() => readCachedFestivals());
 
   useEffect(() => {
     let alive = true;
-    fetchFestivals().then(list => {
-      if (alive) setUpcoming(upcomingFestivals(list, new Date())[0] || null);
-    });
+    fetchFestivals().then(list => { if (alive) setFestivalList(list); });
     return () => { alive = false; };
   }, []);
+
+  const upcoming = useMemo(
+    () => nearestUpcomingFestival(festivalList, new Date(), coords),
+    [festivalList, coords],
+  );
   const [listening, setListening] = useState(false);
   const [catalogue, setCatalogue] = useState(null);
   const [brokenImgs, setBrokenImgs] = useState({});

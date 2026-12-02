@@ -1,3 +1,5 @@
+import { haversineKm } from './geo.js';
+
 // Curated Pangasinan festivals — user-supplied dataset (30 entries) with the
 // official source URL kept per festival. Month/day are the usual window;
 // organisers shift dates year to year, so `vague: true` marks entries where the
@@ -456,6 +458,41 @@ function editionFor(f, from){
 /** Start date of the current or next edition of one festival. */
 export function nextOccurrence(f, from = new Date()){
   return editionFor(f, from).starts;
+}
+
+const sameDay = (a, b) => a.getFullYear() === b.getFullYear()
+  && a.getMonth() === b.getMonth()
+  && a.getDate() === b.getDate();
+
+/**
+ * The festival the home page should feature.
+ *
+ * It is the soonest edition; when several editions start on that same day, the
+ * one closest to the traveller wins (a December 8 fiesta in Urdaneta should not
+ * lose the card to another December 8 fiesta across the province). Festivals
+ * without coordinates never beat a located one, and when nothing is located the
+ * dataset order is kept.
+ */
+export function nearestUpcomingFestival(list = FESTIVALS, from = new Date(), coords = null){
+  const ranked = upcomingFestivals(list, from);
+  if (!ranked.length) return null;
+  const first = ranked[0];
+  const tied = ranked.filter(f => sameDay(f.starts, first.starts));
+  if (tied.length === 1) return first;
+
+  const lng = Number(coords?.lng), lat = Number(coords?.lat);
+  if (coords?.lng == null || coords?.lat == null || !Number.isFinite(lng) || !Number.isFinite(lat)) return first;
+
+  let best = first, bestKm = Infinity;
+  for (const f of tied){
+    if (f.lng == null || f.lat == null) continue;
+    const km = haversineKm(lng, lat, Number(f.lng), Number(f.lat));
+    if (km != null && km < bestKm){
+      bestKm = km;
+      best = f;
+    }
+  }
+  return best;
 }
 
 /** Festivals with their current/next edition, soonest start first. */
