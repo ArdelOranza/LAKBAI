@@ -658,7 +658,7 @@ export default function ChatTab({ user, coords, hasFix = true, push, setTab, sho
                       <AiAvatar/>
                       <span className="ai-name">LakbAI</span>
                     </div>
-                    <span className="shimmer" style={{ fontSize:13 }}>Searching places...</span>
+                    <span className="shimmer" style={{ fontSize:13 }}>Thinking...</span>
                   </div>
                 ) : m.kind === 'saved' ? (
                   <div className="chat-saved" data-testid="saved-to-trips">

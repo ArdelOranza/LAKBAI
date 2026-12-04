@@ -60,7 +60,7 @@ describe('stop control', () => {
     expect(btn.disabled).toBe(false);
     // No second stop button inside the message bubble.
     expect(container.querySelector('[data-testid="chat-stop"]')).toBeNull();
-    expect(container.textContent).toContain('Searching places');
+    expect(container.textContent).toContain('Thinking');
 
     await React.act(async () => {
       click(btn);
