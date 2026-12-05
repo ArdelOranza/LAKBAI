@@ -36,6 +36,23 @@ test('the local dev origin is allowed', async () => {
   });
 });
 
+test('the CORS preflight allows the Authorization header (traveller photo upload)', async () => {
+  await withServer(async base => {
+    const res = await fetch(base + '/api/place-photos', {
+      method: 'OPTIONS',
+      headers: {
+        Origin: 'https://lakbai-app.onrender.com',
+        'Access-Control-Request-Method': 'POST',
+        'Access-Control-Request-Headers': 'authorization,content-type',
+      },
+    });
+    assert.equal(res.status, 204);
+    const allowed = (res.headers.get('access-control-allow-headers') || '').toLowerCase();
+    assert.ok(allowed.includes('authorization'), 'preflight must allow Authorization, got: ' + allowed);
+    assert.ok(allowed.includes('content-type'), 'preflight must keep Content-Type, got: ' + allowed);
+  });
+});
+
 test('an unknown origin is refused with 403, not a wide-open header', async () => {
   await withServer(async base => {
     const res = await fetch(base + '/api/health', { headers: { Origin: 'https://evil.example' } });

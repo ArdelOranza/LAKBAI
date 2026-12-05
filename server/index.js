@@ -40,7 +40,7 @@ app.use(cors({
     return cb(Object.assign(new Error('Origin not allowed'), { status: 403 }));
   },
   methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-  allowedHeaders: ['Content-Type', 'X-Admin-Token'],
+  allowedHeaders: ['Content-Type', 'Authorization', 'X-Admin-Token'],
   maxAge: 86400,
 }));
 // Bounded bodies: the chat endpoint caps messages at 500 chars, so a huge JSON
