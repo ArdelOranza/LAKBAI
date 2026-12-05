@@ -95,9 +95,11 @@ function Shell(){
   const [routePlace, setRoutePlace] = useState(null);
   // Bumped by pull-to-refresh so the current screen re-mounts and re-fetches.
   const [refreshKey, setRefreshKey] = useState(0);
+  // Subtle directional motion hint for screen transitions ('tab' | 'push' | 'pop' | 'refresh').
+  const [navMotion, setNavMotion] = useState('tab');
   const openDirections = place => { if (place) setRoutePlace(place); };
-  const push = view => setStack(s => [...s, view]);
-  const pop = () => setStack(s => s.slice(0, -1));
+  const push = view => { setNavMotion('push'); setStack(s => [...s, view]); };
+  const pop = () => { setNavMotion('pop'); setStack(s => s.slice(0, -1)); };
   const showToast = (text, kind = 'ok', detail) => setToast({ text, kind, detail });
   // Pull-to-refresh: clear cached feeds & place lists, wake the API + pull
   // fresh admin photos, then re-mount the screen so it re-fetches. Never rejects.
@@ -108,6 +110,7 @@ function Shell(){
     if (Array.isArray(fresh) && fresh.length) {
       clearHomeCache(user);
     }
+    setNavMotion('refresh');
     setRefreshKey(k => k + 1);
   };
 
@@ -261,10 +264,12 @@ function Shell(){
   const guard = (children, key, onReset = reset) => (
     <ScreenErrorBoundary key={key} onReset={onReset} resetKey={resetKey}>{children}</ScreenErrorBoundary>
   );
-  const wrapSignedOut = content => (
+  const wrapSignedOut = (content, stageKey) => (
     <Fragment>
       <Toast toast={toast} onClose={() => setToast(null)} />
-      {content}
+      <div key={stageKey} className="screen-stage stage-fade">
+        {content}
+      </div>
     </Fragment>
   );
 
@@ -319,7 +324,7 @@ function Shell(){
         onSwitchToLogin={() => { setAuthNotice(null); setAuthStage('login'); }}
         onBack={() => { setAuthNotice(null); setAuthStage(null); }}
       />
-    ));
+    ), 'auth-signup');
     if (authStage === 'login') return wrapSignedOut(guard(
       <LogIn
         notice={authNotice?.text}
@@ -328,20 +333,20 @@ function Shell(){
         onSwitchToSignup={() => { setAuthNotice(null); setAuthStage('signup'); }}
         onBack={() => { setAuthNotice(null); setAuthStage(null); }}
       />
-    ));
+    ), 'auth-login');
     return wrapSignedOut(guard(
       <Splash
         onGetStarted={() => { setAuthNotice(null); setAuthStage('signup'); }}
         onLogIn={() => { setAuthNotice(null); setAuthStage('login'); }}
       />
-    ));
+    ), 'auth-splash');
   }
-  if (prefsStage) return wrapSignedOut(guard(prefsOnce(() => setStack([]))));
+  if (prefsStage) return wrapSignedOut(guard(prefsOnce(() => setStack([]))), 'prefs-onboarding');
 
   // A tab tap must clear the stack, otherwise a tab change while a detail is
   // open is invisible (stuck on the old detail). Screens call setTab directly,
   // so route every tab change through this wrapper.
-  const switchTab = t => { setStack([]); setTab(t); };
+  const switchTab = t => { setNavMotion('tab'); setStack([]); setTab(t); };
   // Logout must drop all navigation state, or the next user sees the previous
   // user's detail/plan screens and stale prefs.
   const doSignOut = async () => {
@@ -378,10 +383,27 @@ function Shell(){
       <Toast toast={toast} onClose={() => setToast(null)} />
       {guard(
         <PullToRefresh enabled={!stack.length && tab !== 'map'} onRefresh={refreshApp}>
-          <Fragment key={refreshKey}>{body}</Fragment>
+          <div
+            key={`${stack.length ? 's:' + stack.length + ':' + (top?.name || '') : 't:' + tab}:${refreshKey}`}
+            className={
+              'screen-stage ' + (
+                !stack.length && tab === 'map'
+                  ? 'stage-fade'
+                  : navMotion === 'push'
+                    ? 'stage-push'
+                    : navMotion === 'pop'
+                      ? 'stage-pop'
+                      : navMotion === 'refresh'
+                        ? 'stage-refresh'
+                        : 'stage-tab'
+              )
+            }
+          >
+            {body}
+          </div>
         </PullToRefresh>
       )}
-      {!stack.length && <TabBar tab={tab} onTab={t => { setStack([]); setTab(t); }} />}
+      {!stack.length && <TabBar tab={tab} onTab={switchTab} />}
       {routePlace && guard(
         <RouteSheet
           place={routePlace}

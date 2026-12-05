@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   X, ArrowUp, CornerUpLeft, CornerUpRight, RotateCcw, RotateCw, Merge, Flag,
-  LocateFixed, Map as MapIcon, Volume2, VolumeX,
+  Navigation, Route as RouteIcon, Volume2, VolumeX, List, ChevronDown, Check, RefreshCw,
 } from 'lucide-react';
 import { Map, MapMarker, MarkerContent, MapRoute } from '@/components/ui/map';
 import { mapboxToken } from '../staticMap.js';
@@ -10,11 +10,11 @@ import { routeProgress } from '../nav.js';
 
 /** Turn arrow for a Mapbox maneuver. */
 function ManeuverIcon({ step, size = 26 }){
-  const key = `${step.maneuver} ${step.modifier || ''}`;
+  const key = `${step?.maneuver || ''} ${step?.modifier || ''}`;
   if (/arrive|destination/i.test(key)) return <Flag size={size}/>;
-  if (/uturn/i.test(step.maneuver || '')) return <RotateCcw size={size}/>;
-  if (/roundabout|rotary/i.test(step.maneuver || '')) return <RotateCw size={size}/>;
-  if (/merge/i.test(step.maneuver || '')) return <Merge size={size}/>;
+  if (/uturn/i.test(step?.maneuver || '')) return <RotateCcw size={size}/>;
+  if (/roundabout|rotary/i.test(step?.maneuver || '')) return <RotateCw size={size}/>;
+  if (/merge/i.test(step?.maneuver || '')) return <Merge size={size}/>;
   if (/left/i.test(key)) return <CornerUpLeft size={size}/>;
   if (/right/i.test(key)) return <CornerUpRight size={size}/>;
   return <ArrowUp size={size}/>;
@@ -29,6 +29,25 @@ function frameRoute(coordinates){
   const span = Math.max(maxLng - minLng, maxLat - minLat);
   const zoom = span > 0 ? Math.max(6.5, Math.min(15, Math.log2(180 / span))) : 13;
   return { center: [(minLng + maxLng) / 2, (minLat + maxLat) / 2], zoom };
+}
+
+/** Compass bearing (deg clockwise from north) along the nearest route segment. */
+function routeHeading(coordinates, here){
+  if (!Array.isArray(coordinates) || coordinates.length < 2 || !here) return 0;
+  let bestIdx = 0;
+  let bestD2 = Infinity;
+  for (let i = 0; i < coordinates.length - 1; i++){
+    const dx = coordinates[i][0] - here.lng;
+    const dy = coordinates[i][1] - here.lat;
+    const d2 = dx * dx + dy * dy;
+    if (d2 < bestD2){ bestD2 = d2; bestIdx = i; }
+  }
+  const a = coordinates[bestIdx];
+  const b = coordinates[Math.min(bestIdx + 1, coordinates.length - 1)];
+  const dlng = (b[0] - a[0]) * Math.cos(((a[1] + b[1]) / 2) * (Math.PI / 180));
+  const dlat = b[1] - a[1];
+  if (dlng === 0 && dlat === 0) return 0;
+  return (Math.atan2(dlng, dlat) * 180) / Math.PI;
 }
 
 const NAV_ZOOM = 16;
@@ -49,9 +68,10 @@ function arriveClock(seconds){
 
 /**
  * In-app driving guidance. The Mapbox route is drawn on the app's own map and
- * the camera stays on the live fix while following: a floating card names the
- * next maneuver, the sheet counts down time and distance, and the trip ends on
- * "You have arrived".
+ * the camera stays on the live fix while following: a high-contrast top banner
+ * names the next maneuver (with a docked "Then" preview), floating circular
+ * controls toggle voice and overview, and a floating bottom island shows ETA
+ * and expandable turn steps.
  */
 export default function RouteSheet({ place, coords, hasFix = true, requestFix, onClose }){
   const [route, setRoute] = useState(null);
@@ -61,6 +81,7 @@ export default function RouteSheet({ place, coords, hasFix = true, requestFix, o
   const [overview, setOverview] = useState(false);
   const [rerouting, setRerouting] = useState(false);
   const [voiceOn, setVoiceOn] = useState(false);
+  const [stepsOpen, setStepsOpen] = useState(false);
   const aliveRef = useRef(true);
   const lastRerouteRef = useRef(0);
   const lastSpokenRef = useRef('');
@@ -102,6 +123,10 @@ export default function RouteSheet({ place, coords, hasFix = true, requestFix, o
     [route],
   );
   const preview = useMemo(() => (route && !nav ? overviewCam : null), [route, nav, overviewCam]);
+  const heading = useMemo(
+    () => (route?.coordinates?.length && coords ? routeHeading(route.coordinates, coords) : 0),
+    [route, coords?.lng, coords?.lat], // eslint-disable-line react-hooks/exhaustive-deps
+  );
 
   const reroutingRef = useRef(false);
   const rerouteCtrlRef = useRef(null);
@@ -170,8 +195,6 @@ export default function RouteSheet({ place, coords, hasFix = true, requestFix, o
     } catch { /* speech synthesis unavailable */ }
   }, [voiceOn, nav?.arrived, nav?.nextStepIndex, nav?.nextInstruction, nav?.toStepM, name]);
 
-  // The camera follows the live fix unless the traveler panned away or toggled
-  // the route overview. Before a route exists the place itself is on screen.
   const baseCamera = nav
     ? { center: [coords.lng, coords.lat], zoom: NAV_ZOOM }
     : preview
@@ -184,19 +207,23 @@ export default function RouteSheet({ place, coords, hasFix = true, requestFix, o
       : undefined;
 
   const steps = route ? (nav ? route.steps.slice(nav.stepIndex) : route.steps) : [];
-  // Mapbox snaps the destination to the nearest road, so the pin belongs on the
-  // route's last point — otherwise it drifts off-screen from where the drive ends.
+  const thenStep = nav && !nav.arrived && !rerouting && route?.steps?.[nav.nextStepIndex + 1]
+    ? route.steps[nav.nextStepIndex + 1]
+    : null;
   const endPoint = route?.coordinates?.length
     ? { lng: route.coordinates[route.coordinates.length - 1][0], lat: route.coordinates[route.coordinates.length - 1][1] }
     : dest;
   const arrive = nav && !nav.arrived ? arriveClock(nav.remainingS) : '';
   const loading = hasFix && dest && !route && !error;
+  const pct = nav?.arrived
+    ? 100
+    : (route?.distanceM > 0 && nav ? Math.min(100, Math.max(4, Math.round((nav.progressM / route.distanceM) * 100))) : 0);
 
   const headTitle = nav
     ? (nav.arrived ? 'Arrived' : routeDurationLabel(nav.remainingS))
     : hasFix ? 'Directions' : 'Location is off';
   const headSub = nav
-    ? (nav.arrived ? name : `${routeDistanceLabel(nav.remainingM)}${arrive ? ` · ${arrive} arrival` : ''}`)
+    ? (nav.arrived ? name : `${routeDistanceLabel(nav.remainingM)}${arrive ? ` · ${arrive}` : ''}`)
     : `to ${name}`;
 
   return (
@@ -216,38 +243,45 @@ export default function RouteSheet({ place, coords, hasFix = true, requestFix, o
                 <MapRoute
                   id="lakbai-route-casing"
                   coordinates={route.coordinates}
-                  color="#FFFFFF"
+                  color="#0F53B8"
                   width={10}
-                  opacity={0.92}
+                  opacity={0.88}
                 />
                 <MapRoute
                   id="lakbai-directions"
                   coordinates={route.coordinates}
-                  color="#0066FF"
+                  color="#1A73E8"
                   width={6}
-                  opacity={0.95}
+                  opacity={1}
                 />
               </>
             )}
             {hasFix && coords && (
               <MapMarker longitude={coords.lng} latitude={coords.lat}>
                 <MarkerContent>
-                  <span className="route-start" aria-label="Your location"/>
+                  <span className="route-puck-wrap" aria-label="Your location">
+                    <span className="route-puck-cone" style={{ transform: `rotate(${heading}deg)` }}/>
+                    <span className="route-puck">
+                      <svg viewBox="0 0 24 24" width="16" height="16" style={{ transform: `rotate(${heading}deg)` }} aria-hidden="true">
+                        <path d="M12 2L4.5 20.29l.71.71L12 18l6.79 3 .71-.71z" fill="#1A73E8"/>
+                      </svg>
+                    </span>
+                  </span>
                 </MarkerContent>
               </MapMarker>
             )}
             {endPoint && (
               <MapMarker longitude={endPoint.lng} latitude={endPoint.lat} anchor="bottom" offset={[0, 2]}>
                 <MarkerContent>
-                  <svg className="route-end" viewBox="0 0 24 33" width="25" height="34" role="img" aria-label={name}>
+                  <svg className="route-end" viewBox="0 0 28 38" width="26" height="36" role="img" aria-label={name}>
                     <path
-                      d="M12 1.4C6.1 1.4 1.4 6.1 1.4 12c0 8 10.6 19.6 10.6 19.6S22.6 20 22.6 12C22.6 6.1 17.9 1.4 12 1.4Z"
-                      fill="#0066FF"
+                      d="M14 1.5C7.1 1.5 1.5 7.1 1.5 14c0 9.4 12.5 22.5 12.5 22.5S26.5 23.4 26.5 14C26.5 7.1 20.9 1.5 14 1.5Z"
+                      fill="#EA4335"
                       stroke="#fff"
                       strokeWidth="2.2"
                       strokeLinejoin="round"
                     />
-                    <circle cx="12" cy="12" r="4.1" fill="#fff"/>
+                    <circle cx="14" cy="14" r="4.6" fill="#960A0A"/>
                   </svg>
                 </MarkerContent>
               </MapMarker>
@@ -259,26 +293,42 @@ export default function RouteSheet({ place, coords, hasFix = true, requestFix, o
           <div className="nav-top">
             {nav.arrived ? (
               <div className="nav-card is-done" data-testid="nav-arrived">
-                <span className="nav-card-ico"><Flag size={34}/></span>
-                <div className="nav-card-text">
-                  <span className="nav-card-hint">You have arrived</span>
-                  <b>{name}</b>
+                <div className="nav-card-main">
+                  <span className="nav-card-ico"><Check size={28}/></span>
+                  <div className="nav-card-text">
+                    <span className="nav-card-dist">You have arrived</span>
+                    <b>{name}</b>
+                  </div>
                 </div>
               </div>
             ) : (
-              <div className="nav-card" data-testid="nav-turn" aria-live="polite">
-                <span className="nav-card-ico">
-                  <ManeuverIcon
-                    step={{ maneuver: nav.nextManeuver, modifier: nav.nextModifier }}
-                    size={34}
-                  />
-                </span>
-                <div className="nav-card-text">
-                  <span className="nav-card-hint" data-testid={rerouting ? 'nav-rerouting' : undefined}>
-                    {rerouting ? 'Rerouting...' : `in ${routeDistanceLabel(nav.toStepM)}`}
+              <div className={'nav-card' + (rerouting ? ' is-rerouting' : '')} data-testid="nav-turn" aria-live="polite">
+                <div className="nav-card-main">
+                  <span className="nav-card-ico">
+                    {rerouting ? (
+                      <RefreshCw size={24} className="spin"/>
+                    ) : (
+                      <ManeuverIcon
+                        step={{ maneuver: nav.nextManeuver, modifier: nav.nextModifier }}
+                        size={28}
+                      />
+                    )}
                   </span>
-                  <b>{nav.nextInstruction}</b>
+                  <div className="nav-card-text">
+                    <span className="nav-card-dist" data-testid={rerouting ? 'nav-rerouting' : undefined}>
+                      {rerouting ? 'Rerouting...' : `in ${routeDistanceLabel(nav.toStepM)}`}
+                    </span>
+                    <b>{nav.nextInstruction}</b>
+                  </div>
                 </div>
+                {thenStep && (
+                  <div className="nav-then-strip">
+                    <span className="nav-then-tag">Then</span>
+                    <ManeuverIcon step={thenStep} size={13}/>
+                    <span className="nav-then-txt">{thenStep.instruction}</span>
+                  </div>
+                )}
+                {rerouting && <span className="nav-reroute-bar" aria-hidden="true"/>}
               </div>
             )}
           </div>
@@ -287,133 +337,152 @@ export default function RouteSheet({ place, coords, hasFix = true, requestFix, o
         {!following && hasFix && nav && (
           <button
             type="button"
+            className="nav-recenter"
             data-testid="nav-recenter"
             aria-label="Recenter on my location"
             onClick={() => { setOverview(false); setFollowing(true); }}
-            style={{
-              position:'absolute', left:12, bottom:12, zIndex:3,
-              display:'inline-flex', alignItems:'center', gap:6,
-              background:'#fff', color:'var(--primary)',
-              border:'1px solid #EDF1F7', borderRadius:999,
-              padding:'8px 14px', fontSize:13, fontWeight:600,
-              boxShadow:'0 8px 20px -10px rgba(15,23,42,.45)',
-            }}
           >
-            <LocateFixed size={16}/> Recenter
+            <Navigation size={14}/> Re-center
           </button>
         )}
 
         {route && (
-          <div style={{ position:'absolute', right:12, bottom:12, zIndex:3, display:'flex', flexDirection:'column', gap:8 }}>
+          <div className="nav-rail">
             <button
               type="button"
+              className={'nav-fab' + (voiceOn ? ' is-on' : '')}
+              data-testid="nav-voice"
+              aria-label={voiceOn ? 'Mute voice guidance' : 'Unmute voice guidance'}
+              aria-pressed={voiceOn}
+              onClick={() => setVoiceOn(v => !v)}
+            >
+              {voiceOn ? <Volume2 size={19}/> : <VolumeX size={19}/>}
+            </button>
+            <button
+              type="button"
+              className={'nav-fab' + (overview ? ' is-on' : '')}
               data-testid="nav-overview"
               aria-label={overview ? 'Return to turn-by-turn' : 'Route overview'}
               aria-pressed={overview}
               onClick={() => {
                 if (overview) { setOverview(false); setFollowing(true); }
-                else { setOverview(true); setFollowing(false); }
-              }}
-              style={{
-                width:42, height:42, borderRadius:'50%',
-                border:'1px solid #EDF1F7',
-                background: overview ? 'var(--primary)' : '#fff',
-                color: overview ? '#fff' : 'var(--ink)',
-                display:'grid', placeItems:'center', padding:0,
-                boxShadow:'0 8px 20px -10px rgba(15,23,42,.45)',
+                else { setOverview(true); setFollowing(false); setStepsOpen(false); }
               }}
             >
-              <MapIcon size={18}/>
+              <RouteIcon size={19}/>
             </button>
+          </div>
+        )}
+
+        <div className="nav-sheet">
+          {loading && <span className="nav-progress" aria-hidden="true"/>}
+
+          {steps.length > 0 && !nav?.arrived && (
             <button
               type="button"
-              data-testid="nav-voice"
-              aria-label={voiceOn ? 'Mute voice guidance' : 'Unmute voice guidance'}
-              aria-pressed={voiceOn}
-              onClick={() => setVoiceOn(v => !v)}
-              style={{
-                width:42, height:42, borderRadius:'50%',
-                border:'1px solid #EDF1F7',
-                background: voiceOn ? 'var(--primary)' : '#fff',
-                color: voiceOn ? '#fff' : 'var(--ink)',
-                display:'grid', placeItems:'center', padding:0,
-                boxShadow:'0 8px 20px -10px rgba(15,23,42,.45)',
-              }}
+              className="nav-handle"
+              aria-label={stepsOpen ? 'Hide turn steps' : 'Show turn steps'}
+              onClick={() => setStepsOpen(o => !o)}
             >
-              {voiceOn ? <Volume2 size={18}/> : <VolumeX size={18}/>}
+              <span/>
             </button>
-          </div>
-        )}
-      </div>
+          )}
 
-      <div className="nav-sheet">
-        {loading && <span className="nav-progress" aria-hidden="true"/>}
-
-        <header className="nav-sheet-head">
-          <div className="nav-eta" data-testid="route-summary">
-            <b>{headTitle}</b>
-            <span>{headSub}</span>
-          </div>
-          <button
-            type="button"
-            className="nav-close"
-            data-testid="route-close"
-            aria-label="Close directions"
-            onClick={onClose}
-          >
-            <X size={18}/>
-          </button>
-        </header>
-
-        {!hasFix && (
-          <div data-testid="route-needs-fix">
-            <p className="nav-copy">
-              Turn on location to get directions from where you are — we won't guess a starting
-              point from the middle of Pangasinan.
-            </p>
+          <header className="nav-sheet-head">
             <button
               type="button"
-              className="nav-link"
-              data-testid="route-request-fix"
-              onClick={() => requestFix?.()}
+              className="nav-circle-btn is-close"
+              data-testid="route-close"
+              aria-label="Close directions"
+              onClick={onClose}
             >
-              Use my location
+              <X size={19}/>
             </button>
-          </div>
-        )}
 
-        {hasFix && !dest && (
-          <p className="nav-copy" data-testid="route-error">This place has no map coordinates yet.</p>
-        )}
+            <div className="nav-eta" data-testid="route-summary">
+              <b className={nav ? 'is-live' : ''}>{headTitle}</b>
+              <span>{headSub}</span>
+            </div>
 
-        {hasFix && dest && error && (
-          <div data-testid="route-error">
-            <p className="nav-copy">{error}</p>
-            <button type="button" className="nav-link" data-testid="route-retry" onClick={() => setAttempt(n => n + 1)}>
-              Try again
-            </button>
-          </div>
-        )}
+            {steps.length > 0 && !nav?.arrived ? (
+              <button
+                type="button"
+                className={'nav-circle-btn' + (stepsOpen ? ' is-on' : '')}
+                data-testid="nav-steps-toggle"
+                aria-label={stepsOpen ? 'Collapse directions list' : 'Expand directions list'}
+                aria-expanded={stepsOpen}
+                onClick={() => setStepsOpen(o => !o)}
+              >
+                {stepsOpen ? <ChevronDown size={19}/> : <List size={19}/>}
+              </button>
+            ) : (
+              <span style={{ width: 44 }} aria-hidden="true"/>
+            )}
+          </header>
 
-        {loading && <p className="nav-copy" data-testid="route-loading">Finding the best route…</p>}
+          {nav && (
+            <div className="nav-trip-bar" aria-hidden="true">
+              <div className={'nav-trip-fill' + (nav.arrived ? ' is-done' : '')} style={{ width: `${pct}%` }}/>
+            </div>
+          )}
 
-        {steps.length > 0 && !nav?.arrived && (
-          <div className="nav-sheet-body">
-            <ol className="route-steps">
-              {steps.map((step, i) => (
-                <li
-                  key={nav ? nav.stepIndex + i : i}
-                  className={'route-step' + (nav && (nav.stepIndex + i) === nav.nextStepIndex ? ' is-next' : '')}
-                  data-testid="route-step"
-                >
-                  <span className="route-turn"><ManeuverIcon step={step} size={19}/></span>
-                  <span className="route-step-text">{step.instruction}</span>
-                  <span className="route-step-km">{routeDistanceLabel(step.distanceM)}</span>
-                </li>
-              ))}
-            </ol>
-          </div>
-        )}
+          {!hasFix && (
+            <div data-testid="route-needs-fix" className="nav-state-box">
+              <p className="nav-copy">
+                Turn on location to get directions from where you are — we won't guess a starting
+                point from the middle of Pangasinan.
+              </p>
+              <button
+                type="button"
+                className="nav-link"
+                data-testid="route-request-fix"
+                onClick={() => requestFix?.()}
+              >
+                Use my location
+              </button>
+            </div>
+          )}
+
+          {hasFix && !dest && (
+            <p className="nav-copy" data-testid="route-error">This place has no map coordinates yet.</p>
+          )}
+
+          {hasFix && dest && error && (
+            <div data-testid="route-error" className="nav-state-box">
+              <p className="nav-copy">{error}</p>
+              <button type="button" className="nav-link" data-testid="route-retry" onClick={() => setAttempt(n => n + 1)}>
+                Try again
+              </button>
+            </div>
+          )}
+
+          {loading && <p className="nav-copy" data-testid="route-loading">Finding the best route…</p>}
+
+          {steps.length > 0 && !nav?.arrived && (
+            <div className={'nav-sheet-body' + (stepsOpen ? ' is-open' : '')}>
+              <div className="nav-drawer-dest">{name}</div>
+              <ol className="route-steps">
+                {steps.map((step, i) => (
+                  <li
+                    key={nav ? nav.stepIndex + i : i}
+                    className={'route-step' + (nav && (nav.stepIndex + i) === nav.nextStepIndex ? ' is-next' : '')}
+                    data-testid="route-step"
+                  >
+                    <span className="route-turn"><ManeuverIcon step={step} size={15}/></span>
+                    <span className="route-step-text">{step.instruction}</span>
+                    <span className="route-step-km">{routeDistanceLabel(step.distanceM)}</span>
+                  </li>
+                ))}
+              </ol>
+            </div>
+          )}
+
+          {nav?.arrived && (
+            <div className="nav-arrived-foot">
+              <button type="button" className="primary-btn" onClick={onClose}>Done</button>
+            </div>
+          )}
+        </div>
       </div>
     </section>
   );

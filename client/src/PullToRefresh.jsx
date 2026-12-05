@@ -1,5 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
-import { pullResistance, shouldRefresh, MAX_PULL_PX } from './pullToRefresh.js';
+import { pullResistance, shouldRefresh, REFRESH_PX, MAX_PULL_PX } from './pullToRefresh.js';
+
+const RING_R = 8;
+const RING_C = 2 * Math.PI * RING_R;
 
 /** Nearest scrollable ancestor of `node` (bounded by `root`), or null. */
 function scrollableFrom(node, root){
@@ -31,6 +34,8 @@ export default function PullToRefresh({ onRefresh, enabled = true, children }){
   const busyRef = useRef(false);
   const refreshIdRef = useRef(0);
   const [pull, setPull] = useState(0);
+  const [rawPull, setRawPull] = useState(0);
+  const [dragging, setDragging] = useState(false);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
@@ -50,7 +55,9 @@ export default function PullToRefresh({ onRefresh, enabled = true, children }){
       if (e.touches.length !== 1){
         armed.current = false;
         rawY.current = 0;
+        setDragging(false);
         setPull(0);
+        setRawPull(0);
         return;
       }
       const dx = e.touches[0].clientX - startX.current;
@@ -58,37 +65,55 @@ export default function PullToRefresh({ onRefresh, enabled = true, children }){
       if (Math.abs(dx) > 6 && Math.abs(dx) > Math.abs(dy)){
         armed.current = false;
         rawY.current = 0;
+        setDragging(false);
         setPull(0);
+        setRawPull(0);
         return;
       }
       rawY.current = dy;
       const scroller = scrollRef.current;
-      if (dy <= 0 || (scroller && scroller.scrollTop > 0)){ armed.current = false; setPull(0); return; }
+      if (dy <= 0 || (scroller && scroller.scrollTop > 0)){
+        armed.current = false;
+        setDragging(false);
+        setPull(0);
+        setRawPull(0);
+        return;
+      }
+      setDragging(true);
+      setRawPull(dy);
       setPull(pullResistance(dy));
       if (e.cancelable && e.preventDefault) e.preventDefault();
     };
     const cancel = () => {
       armed.current = false;
       rawY.current = 0;
-      if (!busyRef.current) setPull(0);
+      setDragging(false);
+      if (!busyRef.current){
+        setPull(0);
+        setRawPull(0);
+      }
     };
     const finish = () => {
       const dy = rawY.current;
       armed.current = false;
       rawY.current = 0;
+      setDragging(false);
       if (shouldRefresh(dy) && !busyRef.current){
         const id = ++refreshIdRef.current;
         busyRef.current = true;
         setBusy(true);
-        setPull(Math.min(MAX_PULL_PX, 56));
+        setRawPull(REFRESH_PX);
+        setPull(Math.min(MAX_PULL_PX, 58));
         Promise.resolve(refreshRef.current ? refreshRef.current() : undefined).finally(() => {
           if (refreshIdRef.current !== id) return;
           busyRef.current = false;
           setBusy(false);
           setPull(0);
+          setRawPull(0);
         });
       } else {
         setPull(0);
+        setRawPull(0);
       }
     };
     el.addEventListener('touchstart', onStart, { passive: true });
@@ -107,7 +132,9 @@ export default function PullToRefresh({ onRefresh, enabled = true, children }){
   useEffect(() => {
     if (!enabled){
       refreshIdRef.current += 1;
+      setDragging(false);
       setPull(0);
+      setRawPull(0);
       setBusy(false);
       busyRef.current = false;
     }
@@ -115,23 +142,60 @@ export default function PullToRefresh({ onRefresh, enabled = true, children }){
 
   if (!enabled) return children;
 
+  const progress = busy ? 1 : Math.min(1, Math.max(0, rawPull / REFRESH_PX));
+  const ready = !busy && shouldRefresh(rawPull);
+  const visible = busy || pull > 3;
+  const pillY = busy ? 12 : Math.max(-44, Math.min(20, pull - 42));
+  const dashOffset = RING_C * (1 - Math.max(0.08, progress * 0.88));
+  const label = busy ? 'Refreshing…' : ready ? 'Release to refresh' : 'Pull to refresh';
+
   return (
     <div
       ref={wrapRef}
-      className="ptr-wrap"
+      className={'ptr-wrap' + (dragging ? ' is-dragging' : '') + (busy ? ' is-busy' : '')}
       data-testid="ptr-wrap"
       style={{ flex:1, minHeight:0, display:'flex', flexDirection:'column', position:'relative', overflow:'hidden' }}
     >
       <div
-        className={'ptr-bar' + (busy ? ' busy' : '')}
-        style={{ height: pull }}
+        className={'ptr-bar' + (busy ? ' busy' : '') + (ready ? ' ready' : '') + (visible ? ' visible' : '')}
+        style={{
+          transform: `translate3d(0, ${pillY}px, 0) scale(${visible ? (ready ? 1.03 : 1) : 0.9})`,
+          opacity: visible ? Math.min(1, busy ? 1 : progress * 1.35) : 0,
+        }}
         role={busy ? 'status' : undefined}
         aria-label={busy ? 'Refreshing' : undefined}
         aria-hidden={busy ? undefined : true}
       >
-        <span className="ptr-spin"/>
+        <div className="ptr-pill">
+          <span
+            className="ptr-ring"
+            style={busy ? undefined : { transform: `rotate(${Math.round(progress * 210)}deg)` }}
+          >
+            <svg viewBox="0 0 22 22" width="18" height="18" aria-hidden="true">
+              <circle className="ptr-ring-track" cx="11" cy="11" r={RING_R} />
+              <circle
+                className="ptr-ring-fill"
+                cx="11"
+                cy="11"
+                r={RING_R}
+                strokeDasharray={RING_C}
+                strokeDashoffset={busy ? RING_C * 0.28 : dashOffset}
+              />
+            </svg>
+          </span>
+          <span className="ptr-label">{label}</span>
+        </div>
       </div>
-      <div className="ptr-body" style={{ flex:1, minHeight:0, display:'flex', flexDirection:'column' }}>
+      <div
+        className="ptr-body"
+        style={{
+          flex:1,
+          minHeight:0,
+          display:'flex',
+          flexDirection:'column',
+          transform: pull > 0 ? `translate3d(0, ${pull}px, 0)` : 'none',
+        }}
+      >
         {children}
       </div>
     </div>
