@@ -738,6 +738,31 @@ export default function App() {
     }
   }
 
+  async function removePlace() {
+    if (!selectedPlace) return;
+    const target = selectedPlace;
+    if (typeof window !== 'undefined' && typeof window.confirm === 'function') {
+      if (!window.confirm(`Remove "${target.name}" from the catalogue?`)) return;
+    }
+    setBusy(true); setErr(''); setNotice('');
+    try {
+      await api.removePlace(target.id);
+      setPlaces(prev => prev.filter(p => p.id !== target.id));
+      selectedPlaceIdRef.current = null;
+      setPlaceId(null);
+      setPlacePhotos([]);
+      setNotice(`Removed "${target.name}".`);
+    } catch (e) {
+      if (e?.status === 401) {
+        resetAuthAndData(e.message || 'Unauthorized. Please sign in again.');
+        return;
+      }
+      setErr(e.message || 'Could not remove restaurant.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
     <div className="admin-shell">
       <div className="admin-top">
@@ -1005,6 +1030,7 @@ export default function App() {
 
                 <div style={{ display: 'flex', gap: 8, marginTop: 18, flexWrap: 'wrap' }}>
                   <button className="btn" onClick={savePlacePhotos} disabled={busy} data-testid="save-photos">{busy ? 'Saving' : 'Save photos'}</button>
+                  <button className="btn danger" onClick={removePlace} disabled={busy} data-testid="delete-place">Remove</button>
                 </div>
               </>
             )

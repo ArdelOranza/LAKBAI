@@ -36,9 +36,11 @@ const DISTRICTS = {
     ['Municipality Park','Balungao'],['San Nicolas Church','San Nicolas'],['Tayug Ecopark','Tayug'],['Umingan Plaza','Umingan']],
 };
 const CATEGORY_HINTS = [ // first matching regex wins; spot-check in the preview
-  [/beach|river|island|cave|falls|pool|spring|hot ?spring|mangrove|hilltop|ecopark/i, ['Beach','Nature']],
+  [/\b(?:church|basilica|cathedral|parish)\b/i, ['Church','Heritage']],
   [/cafe|restaurant|bakery|puto|pasalubong|grill|seafood|stadia|lifestyle|silverios|boissons|kainan|matutina|pisces|jech|tito|little ?n/i, ['Food','Dining']],
-  [/church|basilica|cathedral|parish|capitol|heritage|museum|malacanang|urduja|ancestral|civic|center/i, ['Heritage','Cultural']],
+  [/\b(?:beach|sandbar|baywalk|islands?)\b/i, ['Beach','Nature']],
+  [/river|cave|falls|pool|spring|hot ?spring|mangrove|hilltop|ecopark|kalikasan|malico/i, ['Nature']],
+  [/capitol|heritage|museum|malacanang|urduja|ancestral|civic|center/i, ['Heritage','Cultural']],
 ];
 function categoriesFor(name){
   for (const [rx, cats] of CATEGORY_HINTS) if (rx.test(name)) return cats;

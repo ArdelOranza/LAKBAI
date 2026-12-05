@@ -292,23 +292,14 @@ export default function SearchResults({ query, coords, hasFix = true, push, pop,
   function mic(){
     // A second tap stops an active recognizer instead of spawning another.
     if (listening){ try { recogRef.current?.stop(); } catch { /* ignore */ } return; }
-    const S = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (!S) { showToast('Voice search not supported here', 'error'); return; }
-    const r = new S();
-    recogRef.current = r;
-    r.lang = 'en-PH';
-    r.onresult = e => {
-      setListening(false);
-      const said = e.results?.[0]?.[0]?.transcript;
-      if (!said) return;
-      setText(said);
-      setDebouncedText(said);
-    };
-    r.onerror = () => { setListening(false); showToast('Microphone unavailable', 'error'); };
-    r.onend = () => setListening(false); // recognizer ended with no result: do not stick
-    setListening(true);
-    try { r.start(); }
-    catch { setListening(false); showToast('Microphone unavailable', 'error'); }
+    recogRef.current = startVoiceInput({
+      lang: 'en-PH',
+      unsupportedMsg: 'Voice search not supported here',
+      onStart: () => setListening(true),
+      onResult: said => { setText(said); setDebouncedText(said); },
+      onEnd: () => setListening(false),
+      onError: msg => showToast(msg, 'error'),
+    });
   }
 
   const trimmedQuery = String(debouncedText || '').trim();

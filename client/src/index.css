@@ -99,7 +99,10 @@ button:disabled{opacity:.55;cursor:not-allowed}
   .boot-photo{animation:none;opacity:1}
   .boot-progress span{animation:none;width:100%;opacity:.55}
 }
-input,select,textarea{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--border);border-radius:12px;padding:12px 14px;width:100%}
+input,select,textarea{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--border);border-radius:14px;padding:12px 14px;width:100%;transition:border-color 160ms ease,box-shadow 180ms ease}
+textarea{resize:none;line-height:1.55}
+textarea:focus{border-color:#93C5FD;box-shadow:0 0 0 3px rgba(0,102,255,.08)}
+img{-webkit-user-drag:none;user-drag:none}
 input::placeholder,textarea::placeholder{color:var(--muted-ink)}
 a{color:var(--primary);text-decoration:none}
 a:hover{color:var(--primary-strong)}
@@ -335,8 +338,8 @@ li{margin:6px 0}
 .emg-line-main b{font-size:14px;font-weight:700;line-height:1.35}
 .emg-line-main span{font-size:11.5px;color:var(--muted-ink);line-height:1.35}
 .emg-line-num{font-size:13.5px;font-weight:700;color:var(--primary);white-space:nowrap}
-.emg-places{display:grid;gap:9px}
-.emg-place{display:flex;align-items:center;gap:11px;padding:12px;background:#fff;border:1px solid #F1F5F9;border-radius:15px;text-decoration:none;color:var(--ink);width:100%;font-family:inherit;text-align:left;cursor:pointer}
+.emg-places{display:grid;grid-template-columns:minmax(0,1fr);gap:9px}
+.emg-place{display:flex;align-items:center;gap:11px;padding:12px;background:#fff;border:1px solid #F1F5F9;border-radius:15px;text-decoration:none;color:var(--ink);width:100%;min-width:0;max-width:100%;overflow:hidden;font-family:inherit;text-align:left;cursor:pointer}
 .emg-place:hover{background:#FBFCFE;color:var(--ink)}
 .emg-place-ico{flex:0 0 auto;color:var(--primary)}
 .emg-place-main{flex:1;min-width:0;display:flex;flex-direction:column}
@@ -350,17 +353,41 @@ li{margin:6px 0}
    looked like a desktop context menu. This anchors a phone-sized panel
    under the title. */
 .town-wrap{position:relative;margin-top:14px}
-.town-trigger{display:inline-flex;align-items:center;gap:6px;max-width:100%;border:none;background:none;padding:0;font-family:var(--font-display);font-size:23px;font-weight:600;letter-spacing:-.02em;color:var(--ink);text-align:left}
+.town-trigger{display:inline-flex;align-items:center;gap:8px;max-width:100%;border:none;background:none;padding:0;font-family:var(--font-display);font-size:23px;font-weight:700;letter-spacing:-.025em;color:var(--ink);text-align:left}
 .town-trigger:hover{background:none;color:var(--ink)}
-.town-trigger span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.town-trigger svg{color:var(--primary);flex:0 0 auto;transition:transform .18s ease}
+.town-trigger > span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.town-chev{width:26px;height:26px;border-radius:50%;background:#EFF6FF;color:var(--primary);display:grid;place-items:center;flex:0 0 26px;transition:background-color .16s ease,transform .22s var(--ease-native)}
+.town-trigger:hover .town-chev{background:#DBEAFE}
+.town-trigger svg{color:var(--primary);flex:0 0 auto;transition:transform .22s var(--ease-native)}
 .town-trigger svg.up{transform:rotate(180deg)}
 .town-scrim{position:fixed;inset:0;z-index:24;border:none;background:transparent;padding:0;border-radius:0}
-.town-pop{position:absolute;top:calc(100% + 10px);left:0;z-index:25;width:min(290px, calc(100vw - 44px));max-height:296px;overflow-y:auto;-webkit-overflow-scrolling:touch;background:#fff;border:1px solid #EDF1F7;border-radius:16px;padding:6px;box-shadow:0 26px 50px -22px rgba(10,37,64,.55);animation:popIn .16s ease-out}
-.town-opt{display:flex;align-items:center;gap:10px;width:100%;border:none;background:none;border-radius:10px;padding:10px 12px;font-size:14px;font-weight:500;color:var(--ink);text-align:left;line-height:1.35}
-.town-opt:hover{background:#F4F8FF}
-.town-opt.on{background:#EEF4FF;color:var(--primary);font-weight:700}
-.town-opt span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.town-sheet-backdrop{position:fixed;inset:0;z-index:60;border:none;background:rgba(15,23,42,.38);backdrop-filter:blur(3px);padding:0;border-radius:0;animation:backdrop-in 200ms var(--ease-native) both}
+.town-sheet-backdrop:hover,.town-sheet-backdrop:focus,.town-sheet-backdrop:active{background:rgba(15,23,42,.38);outline:none;transform:none}
+.town-sheet{position:fixed;left:50%;bottom:0;transform:translateX(-50%);z-index:61;width:min(430px, 100vw);max-height:74vh;background:#fff;border-radius:26px 26px 0 0;display:flex;flex-direction:column;box-shadow:0 -16px 40px -10px rgba(15,23,42,.28);animation:townSheetIn 260ms var(--ease-native) both}
+@keyframes townSheetIn{from{opacity:0;transform:translate3d(-50%, 36px, 0)}to{opacity:1;transform:translate3d(-50%, 0, 0)}}
+.town-sheet-grab{width:36px;height:4px;border-radius:999px;background:#CBD5E1;margin:10px auto 8px;flex:0 0 auto}
+.town-sheet-top{display:flex;align-items:center;justify-content:space-between;padding:2px 18px 10px}
+.town-sheet-top b{font-family:var(--font-display);font-size:16.5px;font-weight:700;letter-spacing:-.02em;color:var(--ink)}
+.town-sheet-close{width:30px;height:30px;border-radius:50%;border:none;background:#F1F5F9;color:#475569;display:grid;place-items:center;padding:0;cursor:pointer}
+.town-sheet-close:hover{background:#E2E8F0;color:var(--ink)}
+.town-sheet-search{margin:0 18px 10px;display:flex;align-items:center;gap:8px;background:#F1F5F9;border:1px solid transparent;border-radius:12px;padding:0 12px;transition:border-color .15s ease,background-color .15s ease,box-shadow .15s ease}
+.town-sheet-search:focus-within{background:#fff;border-color:#93C5FD;box-shadow:0 0 0 3px rgba(0,102,255,.08)}
+.town-sheet-search input{flex:1;min-width:0;border:none;background:none;padding:10px 0;font-size:13.5px;font-weight:500;color:var(--ink);border-radius:0}
+.town-sheet-search input:focus{outline:none;border-color:transparent;box-shadow:none}
+.town-sheet-clear{width:22px;height:22px;border-radius:50%;border:none;background:#E2E8F0;color:#475569;display:grid;place-items:center;padding:0;flex:0 0 22px}
+.town-sheet-clear:hover{background:#CBD5E1;color:var(--ink)}
+.town-sheet-list{flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:0 12px calc(18px + env(safe-area-inset-bottom, 0px));display:flex;flex-direction:column;gap:3px}
+.town-sheet-empty{margin:18px 12px;text-align:center;font-size:13px;color:var(--muted-ink)}
+.town-opt{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;border:none;background:transparent;border-radius:12px;padding:11px 12px;font-size:14px;font-weight:600;color:var(--ink);text-align:left;line-height:1.3;transition:background-color .14s ease,transform .1s ease}
+.town-opt:hover{background:#F8FAFC}
+.town-opt:active{transform:scale(.985)}
+.town-opt.on{background:#EFF6FF;color:var(--primary);font-weight:700}
+.town-opt-left{display:flex;align-items:center;gap:10px;min-width:0;flex:1}
+.town-opt-left svg{flex:0 0 auto}
+.town-opt-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.town-opt-right{display:inline-flex;align-items:center;gap:7px;flex:0 0 auto}
+.town-count{font-size:11.5px;font-weight:600;color:var(--muted-ink);background:#F1F5F9;padding:3px 8px;border-radius:999px;font-variant-numeric:tabular-nums}
+.town-opt.on .town-count{background:#DBEAFE;color:var(--primary)}
 @keyframes popIn{from{opacity:0;transform:translateY(-6px) scale(.99)}to{opacity:1;transform:none}}
 
 /* ── search results ──────────────────────────────────────────────────
@@ -538,10 +565,19 @@ li{margin:6px 0}
 .starters{position:absolute;left:16px;right:16px;bottom:calc(100% - 6px);background:#fff;border:1px solid #EDF1F7;border-radius:14px;padding:6px;box-shadow:0 18px 38px -20px rgba(10,37,64,.45);z-index:25}
 .starters button{display:block;width:100%;text-align:left;border:none;background:none;border-radius:9px;padding:10px 11px;font-size:13px;font-weight:500;color:var(--ink)}
 .starters button:hover{background:#F4F8FF;color:var(--primary)}
-.chat-menu{position:absolute;right:14px;top:58px;z-index:51;min-width:200px;background:#fff;border:1px solid #EDF1F7;border-radius:14px;padding:6px;box-shadow:0 18px 38px -18px rgba(10,37,64,.42)}
-.chat-menu button{display:flex;align-items:center;gap:10px;width:100%;border:none;background:none;border-radius:9px;padding:10px 11px;font-size:13.5px;font-weight:600;color:var(--ink);text-align:left}
-.chat-menu button:hover{background:#F4F8FF;color:var(--primary)}
+.chat-menu{position:absolute;right:14px;top:58px;z-index:51;width:min(244px, calc(100vw - 28px));background:rgba(255,255,255,.98);backdrop-filter:blur(16px);border:1px solid rgba(15,23,42,.08);border-radius:18px;padding:6px;box-shadow:0 22px 46px -14px rgba(15,23,42,.32)}
+.chat-menu button{display:flex;align-items:center;gap:10px;width:100%;border:none;background:transparent;border-radius:12px;padding:9px 10px;font-size:13px;font-weight:600;color:var(--ink);text-align:left;transition:background-color .13s ease,transform .1s ease}
+.chat-menu button:hover{background:#F1F5F9;color:var(--ink)}
+.chat-menu button:active{transform:scale(.975)}
+.chat-menu button.is-active{background:#EFF6FF;color:var(--primary)}
+.chat-menu-ico{width:26px;height:26px;border-radius:8px;background:#F1F5F9;color:#475569;display:grid;place-items:center;flex:0 0 26px;transition:background-color .13s ease,color .13s ease}
+.chat-menu button:hover .chat-menu-ico{background:#E2E8F0;color:var(--ink)}
+.chat-menu button.is-active .chat-menu-ico{background:var(--primary);color:#fff}
+.chat-menu-label{flex:1;min-width:0;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.chat-menu-div{height:1px;background:#F1F5F9;margin:4px 6px}
+.chat-menu-sec{font-size:10px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:#94A3B8;margin:4px 10px 4px}
 .menu-scrim{position:fixed;inset:0;z-index:50;border:none;background:transparent;padding:0;border-radius:0}
+.menu-scrim:hover,.menu-scrim:focus,.menu-scrim:active,.town-scrim:hover,.town-scrim:focus,.town-scrim:active{background:transparent;outline:none;transform:none}
 .menu-scrim:active{transform:none}
 
 @media (prefers-reduced-motion: reduce){*{animation:none!important;transition:none!important}}
@@ -757,62 +793,88 @@ li{margin:6px 0}
 @media (min-width:640px){.photo-sheet-backdrop{align-items:center;padding:24px}.photo-sheet{border-radius:24px;max-height:min(88dvh,720px)}.photo-sheet-foot{padding-bottom:16px}}
 @media (max-height:560px){.photo-sheet{border-radius:18px 18px 0 0}.photo-sheet-head{padding-top:7px}.photo-sheet-grab{margin-bottom:8px}.photo-slots{gap:8px;margin-top:10px}.photo-sheet-notice{margin-top:9px;padding:7px 9px}}
 
-/* ── unified motion system (restrained, mobile-native) ──────────────────── */
-.screen-stage{flex:1;min-height:0;display:flex;flex-direction:column}
-.stage-fade{animation:stage-fade var(--dur-mid) var(--ease-out) both}
-.stage-tab{animation:stage-tab 190ms var(--ease-out) both}
-.stage-push{animation:stage-push var(--dur-mid) var(--ease-out) both}
-.stage-pop{animation:stage-pop 210ms var(--ease-out) both}
-.stage-refresh{animation:stage-refresh var(--dur-mid) var(--ease-out) both}
-@keyframes stage-fade{from{opacity:0}to{opacity:1}}
-@keyframes stage-tab{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
-@keyframes stage-push{from{opacity:0;transform:translateX(14px)}to{opacity:1;transform:none}}
-@keyframes stage-pop{from{opacity:0;transform:translateX(-10px)}to{opacity:1;transform:none}}
-@keyframes stage-refresh{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
-
-/* Toast slide-down entry */
-.toast{animation:toast-in var(--dur-mid) var(--ease-out) both}
-@keyframes toast-in{from{opacity:0;transform:translate(-50%,-10px) scale(.97)}to{opacity:1;transform:translate(-50%,0) scale(1)}}
-
-/* Floating tab bar active dot settle */
-.tabbar .navdot{transition:background-color var(--dur-mid) var(--ease-out),color var(--dur-mid) var(--ease-out),transform var(--dur-fast) var(--ease-spring),box-shadow var(--dur-mid) var(--ease-out)}
-.tabbar button:active .navdot{transform:scale(.9)}
-.tabbar button.active .navdot{animation:navdot-pop 220ms var(--ease-spring) both}
-@keyframes navdot-pop{0%{transform:scale(.88)}100%{transform:scale(1)}}
-
-/* Sheets, overlays, and popovers */
-.spot-sheet{animation:spot-sheet-up 280ms var(--ease-out) both}
-@keyframes spot-sheet-up{from{opacity:0;transform:translate(-50%,32px)}to{opacity:1;transform:translate(-50%,0)}}
-.add-place-backdrop{animation:stage-fade 190ms ease-out both}
-.add-place-sheet{animation:sheet-slide-up 270ms var(--ease-out) both}
-.photo-sheet{animation:sheet-slide-up 260ms var(--ease-out) both}
-.route-sheet{animation:stage-fade 220ms var(--ease-out) both}
-.nav-sheet{animation:sheet-slide-up 280ms var(--ease-out) both}
-@keyframes sheet-slide-up{from{opacity:0;transform:translateY(28px)}to{opacity:1;transform:none}}
-
-.starters{animation:popover-up 180ms var(--ease-out) both}
-.chat-menu{animation:popIn 180ms var(--ease-out) both}
-@keyframes popover-up{from{opacity:0;transform:translateY(6px) scale(.98)}to{opacity:1;transform:none}}
-
-/* Chat message subtle entry */
-.chat-user,.chat-ai{animation:msg-in 200ms var(--ease-out) both}
-@keyframes msg-in{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
-
-/* Controls, chips, and cards: tactile feedback without layout shift */
-.primary-btn,.secondary-btn,.google-btn,.icon-btn,.round-action,.chip,.pref-chip,.seg button,.menu-row,.soft-card,.emg-place,.chat-row,.quick-action,.auth-note-btn,.photo-sheet-submit{
-  transition:transform var(--dur-fast) var(--ease-out),background-color var(--dur-fast) ease,border-color var(--dur-fast) ease,color var(--dur-fast) ease,box-shadow var(--dur-mid) var(--ease-out)
+/* ── unified motion system (mobile-native iOS/Android feel) ─────────────── */
+:root{
+  --ease-native:cubic-bezier(.19,1,.22,1);
+  --ease-touch:cubic-bezier(.25,.8,.25,1);
+  --ease-bounce:cubic-bezier(.34,1.42,.64,1);
 }
-.primary-btn:active,.secondary-btn:active,.google-btn:active,.photo-sheet-submit:active{transform:scale(.985)}
-.menu-row:active,.soft-card:active,.emg-place:active{transform:scale(.99)}
-.event-hero{transition:transform var(--dur-mid) var(--ease-out),box-shadow var(--dur-mid) var(--ease-out)}
-.event-hero:active{transform:scale(.99)}
-.event-hero-photo img{transition:transform 420ms var(--ease-out)}
-.event-hero-go{transition:transform var(--dur-mid) var(--ease-out),background-color var(--dur-fast) ease}
-.rec-carousel > article{transition:transform var(--dur-mid) var(--ease-out),box-shadow var(--dur-mid) var(--ease-out),border-color var(--dur-fast) ease}
-.rec-carousel > article:active{transform:scale(.985)}
-.result-thumb img,.chat-hero-media img{transition:transform 360ms var(--ease-out)}
 
-/* Pointer-only subtle hover elevations (avoids sticky hovers on touchscreens) */
+/* Native screen stack & tab transitions (GPU translate3d for 60/120fps) */
+.screen-stage{flex:1;min-height:0;display:flex;flex-direction:column;will-change:transform,opacity}
+.stage-fade{animation:stage-fade 220ms var(--ease-native) both}
+.stage-tab{animation:stage-tab 210ms var(--ease-native) both}
+.stage-push{animation:stage-push 290ms var(--ease-native) both}
+.stage-pop{animation:stage-pop 250ms var(--ease-native) both}
+.stage-refresh{animation:stage-refresh 270ms var(--ease-native) both}
+@keyframes stage-fade{from{opacity:0}to{opacity:1}}
+@keyframes stage-tab{from{opacity:0;transform:translate3d(0,7px,0) scale(.992)}to{opacity:1;transform:none}}
+@keyframes stage-push{from{opacity:0;transform:translate3d(28px,0,0)}to{opacity:1;transform:none}}
+@keyframes stage-pop{from{opacity:0;transform:translate3d(-18px,0,0) scale(.988)}to{opacity:1;transform:none}}
+@keyframes stage-refresh{from{opacity:0;transform:translate3d(0,10px,0) scale(.99)}to{opacity:1;transform:none}}
+
+/* Pull-to-refresh mobile inertia & armed threshold pop */
+.ptr-bar{transition:transform 360ms var(--ease-native),opacity 220ms ease}
+.ptr-body{transition:transform 360ms var(--ease-native),opacity 220ms ease}
+.ptr-bar.ready .ptr-pill{animation:ptr-armed 220ms var(--ease-bounce) both}
+@keyframes ptr-armed{0%{transform:scale(.95)}100%{transform:scale(1)}}
+
+/* iOS-style top toast spring drop-in */
+.toast{animation:toast-in 280ms var(--ease-bounce) both;will-change:transform,opacity}
+@keyframes toast-in{from{opacity:0;transform:translate3d(-50%,-18px,0) scale(.94)}to{opacity:1;transform:translate3d(-50%,0,0) scale(1)}}
+
+/* Floating tab bar: snappy mobile tap compression + springy active pill */
+.tabbar .navdot{transition:background-color 200ms var(--ease-native),color 200ms var(--ease-native),transform 160ms var(--ease-bounce),box-shadow 220ms var(--ease-native)}
+.tabbar button:active .navdot{transform:scale(.84);transition-duration:80ms}
+.tabbar button.active .navdot{animation:navdot-pop 280ms var(--ease-bounce) both}
+@keyframes navdot-pop{0%{transform:scale(.82)}65%{transform:scale(1.06)}100%{transform:scale(1)}}
+
+/* Native mobile bottom sheets, overlays & popovers */
+.spot-sheet{animation:spot-sheet-up 320ms var(--ease-native) both;will-change:transform,opacity}
+@keyframes spot-sheet-up{from{opacity:0;transform:translate3d(-50%,52px,0)}to{opacity:1;transform:translate3d(-50%,0,0)}}
+.add-place-backdrop{animation:stage-fade 210ms ease-out both}
+.add-place-sheet{animation:sheet-slide-up 320ms var(--ease-native) both;will-change:transform,opacity}
+.photo-sheet{animation:sheet-slide-up 310ms var(--ease-native) both;will-change:transform,opacity}
+.route-sheet{animation:stage-fade 230ms var(--ease-native) both}
+.nav-sheet{animation:sheet-slide-up 330ms var(--ease-native) both;will-change:transform,opacity}
+@keyframes sheet-slide-up{from{opacity:0;transform:translate3d(0,48px,0)}to{opacity:1;transform:none}}
+
+.starters{animation:popover-up 220ms var(--ease-bounce) both}
+.chat-menu{animation:popIn 200ms var(--ease-bounce) both}
+@keyframes popover-up{from{opacity:0;transform:translate3d(0,10px,0) scale(.96)}to{opacity:1;transform:none}}
+
+/* Chat message bubble arrival */
+.chat-user{animation:msg-in-right 230ms var(--ease-native) both}
+.chat-ai{animation:msg-in-left 240ms var(--ease-native) both}
+@keyframes msg-in-right{from{opacity:0;transform:translate3d(8px,8px,0) scale(.98)}to{opacity:1;transform:none}}
+@keyframes msg-in-left{from{opacity:0;transform:translate3d(-6px,8px,0) scale(.985)}to{opacity:1;transform:none}}
+
+/* Subtle, fast feed card stagger (capped at 100ms so taps are never delayed) */
+.result-card,.rec-carousel > article,.menu-row{animation:card-rise 260ms var(--ease-native) both}
+.result-card:nth-child(2),.rec-carousel > article:nth-child(2),.menu-row:nth-child(2){animation-delay:25ms}
+.result-card:nth-child(3),.rec-carousel > article:nth-child(3),.menu-row:nth-child(3){animation-delay:50ms}
+.result-card:nth-child(4),.rec-carousel > article:nth-child(4),.menu-row:nth-child(4){animation-delay:75ms}
+.result-card:nth-child(n+5),.rec-carousel > article:nth-child(n+5),.menu-row:nth-child(n+5){animation-delay:100ms}
+@keyframes card-rise{from{opacity:0;transform:translate3d(0,8px,0)}to{opacity:1;transform:none}}
+
+/* Touch-first tactile press feedback (fast press-down, springy release) */
+.primary-btn,.secondary-btn,.google-btn,.icon-btn,.round-action,.chip,.pref-chip,.seg button,.menu-row,.soft-card,.emg-place,.chat-row,.quick-action,.topic-tab,.auth-note-btn,.photo-sheet-submit,.nav-fab,.nav-circle-btn,.nav-recenter{
+  transition:transform 200ms var(--ease-native),background-color 150ms ease,border-color 150ms ease,color 150ms ease,box-shadow 220ms var(--ease-native)
+}
+.primary-btn:active:not(:disabled),.secondary-btn:active:not(:disabled),.google-btn:active:not(:disabled),.photo-sheet-submit:active:not(:disabled){transform:scale(.968);transition-duration:80ms}
+.icon-btn:active,.round-action:active,.nav-fab:active,.nav-circle-btn:active,.c-send:active,.c-icon:active{transform:scale(.9);transition-duration:80ms}
+.chip:active,.pref-chip:active,.topic-tab:active,.quick-action:active,.nav-recenter:active{transform:scale(.94);transition-duration:80ms}
+.chip.active,.pref-chip.on,.topic-tab.is-on{animation:chip-pop 200ms var(--ease-bounce) both}
+@keyframes chip-pop{0%{transform:scale(.94)}100%{transform:scale(1)}}
+
+.menu-row:active,.soft-card:active,.emg-place:active,.chat-row:active,.result-card:active,.rec-carousel > article:active{transform:scale(.975);transition-duration:85ms}
+.event-hero{transition:transform 220ms var(--ease-native),box-shadow 220ms var(--ease-native)}
+.event-hero:active{transform:scale(.978);transition-duration:85ms}
+.event-hero-photo img{transition:transform 420ms var(--ease-native)}
+.event-hero-go{transition:transform 220ms var(--ease-native),background-color 150ms ease}
+.result-thumb img,.chat-hero-media img{transition:transform 360ms var(--ease-native)}
+
+/* Pointer-only subtle hover elevations (keeps mobile touch clean with no sticky hover) */
 @media (hover: hover){
   .primary-btn:hover:not(:disabled){box-shadow:0 12px 24px -10px rgba(0,102,255,.58)}
   .event-hero:hover .event-hero-photo img{transform:scale(1.03)}
@@ -824,5 +886,67 @@ li{margin:6px 0}
 }
 
 @media (prefers-reduced-motion: reduce){
-  .screen-stage,.toast,.tabbar button.active .navdot,.spot-sheet,.add-place-backdrop,.add-place-sheet,.photo-sheet,.route-sheet,.nav-sheet,.starters,.chat-menu,.chat-user,.chat-ai,.ptr-bar,.ptr-body{animation:none!important;transition:none!important}
+  .screen-stage,.toast,.tabbar button.active .navdot,.spot-sheet,.town-sheet-backdrop,.town-sheet,.add-place-backdrop,.add-place-sheet,.photo-sheet,.route-sheet,.nav-sheet,.starters,.chat-menu,.chat-user,.chat-ai,.ptr-bar,.ptr-body,.result-card,.rec-carousel > article,.menu-row,.chip.active,.pref-chip.on,.topic-tab.is-on{animation:none!important;transition:none!important}
 }
+
+/* ── mobile-native chat animations ─────────────────────────────────────── */
+.online-dot:not(.off):not(.down){animation:online-breathe 2.6s ease-in-out infinite}
+@keyframes online-breathe{0%,100%{box-shadow:0 0 0 0 rgba(34,197,94,.38)}50%{box-shadow:0 0 0 5px rgba(34,197,94,0)}}
+
+/* iMessage-style user bubble spring from bottom-right */
+.chat-user{transform-origin:bottom right;animation:chat-user-in 270ms var(--ease-bounce) both}
+@keyframes chat-user-in{from{opacity:0;transform:translate3d(10px,12px,0) scale(.93)}to{opacity:1;transform:none}}
+
+/* AI reply: avatar settle + smooth text rise */
+.chat-ai{transform-origin:bottom left;animation:chat-ai-in 260ms var(--ease-native) both}
+.chat-ai .ai-avatar{animation:ai-avatar-pop 280ms var(--ease-bounce) both}
+.chat-ai .ai-text{animation:chat-text-in 260ms var(--ease-native) 40ms both}
+@keyframes chat-ai-in{from{opacity:0;transform:translate3d(-6px,10px,0)}to{opacity:1;transform:none}}
+@keyframes ai-avatar-pop{from{opacity:0;transform:scale(.8)}to{opacity:1;transform:scale(1)}}
+@keyframes chat-text-in{from{opacity:0;transform:translate3d(0,6px,0)}to{opacity:1;transform:none}}
+
+/* Place recommendation cards & staggered list rows inside chat */
+.chat-results-eyebrow{animation:stage-fade 220ms var(--ease-native) 50ms both}
+.chat-results{animation:chat-card-in 300ms var(--ease-native) 60ms both;will-change:transform,opacity}
+.chat-row{animation:chat-row-in 260ms var(--ease-native) both}
+.chat-row:nth-child(2){animation-delay:35ms}
+.chat-row:nth-child(3){animation-delay:70ms}
+.chat-row:nth-child(4){animation-delay:105ms}
+.chat-row:nth-child(n+5){animation-delay:140ms}
+@keyframes chat-card-in{from{opacity:0;transform:translate3d(0,12px,0) scale(.98)}to{opacity:1;transform:none}}
+@keyframes chat-row-in{from{opacity:0;transform:translate3d(0,8px,0)}to{opacity:1;transform:none}}
+
+/* Saved-to-Trips confirmation spring */
+.chat-saved{animation:chat-card-in 280ms var(--ease-bounce) both}
+.chat-saved-bar{animation:chat-row-in 240ms var(--ease-native) both}
+.chat-hero-save,.chat-row-save,.chat-saved-go{transition:transform 180ms var(--ease-native),background-color 150ms ease,border-color 150ms ease,color 150ms ease}
+.chat-hero-save:active:not(:disabled),.chat-saved-go:active{transform:scale(.97);transition-duration:80ms}
+.chat-row-save:active:not(:disabled){transform:scale(.9);transition-duration:80ms}
+
+/* Composer pill focus lift, send/stop spring, and origin-anchored menus */
+.composer-pill{transition:border-color 180ms ease,box-shadow 220ms var(--ease-native),transform 180ms var(--ease-native)}
+.composer-pill:focus-within{border-color:#BFDBFE;box-shadow:0 12px 28px -16px rgba(0,102,255,.32),0 0 0 3px rgba(0,102,255,.07)}
+.c-send{transition:transform 180ms var(--ease-bounce),background-color 160ms ease}
+.c-send.is-stop{animation:chip-pop 200ms var(--ease-bounce) both}
+.starters{transform-origin:bottom center}
+.chat-menu{transform-origin:top right}
+
+@media (prefers-reduced-motion: reduce){
+  .online-dot,.chat-user,.chat-ai,.chat-ai .ai-avatar,.chat-ai .ai-text,.chat-results-eyebrow,.chat-results,.chat-row,.chat-saved,.chat-saved-bar,.c-send.is-stop{animation:none!important;transition:none!important}
+}
+
+/* ── place detail photo carousel ───────────────────────────────────────── */
+.detail-carousel{display:flex;width:100%;height:100%;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none;cursor:grab}
+.detail-carousel.dragging{cursor:grabbing;scroll-snap-type:none;user-select:none}
+.detail-carousel::-webkit-scrollbar{display:none}
+.detail-slide{flex:0 0 100%;width:100%;height:100%;scroll-snap-align:center;position:relative}
+.detail-nav{position:absolute;top:50%;transform:translateY(-50%);z-index:4;width:34px;height:34px;border-radius:50%;border:none;background:rgba(15,23,42,.48);backdrop-filter:blur(6px);color:#fff;display:grid;place-items:center;padding:0;transition:opacity 160ms ease,transform 150ms var(--ease-native),background-color 150ms ease}
+.detail-nav.prev{left:12px}
+.detail-nav.next{right:12px}
+.detail-nav:hover:not(:disabled){background:rgba(15,23,42,.68)}
+.detail-nav:active:not(:disabled){transform:translateY(-50%) scale(.9)}
+.detail-nav:disabled{opacity:0;pointer-events:none}
+.detail-dots{position:absolute;left:50%;bottom:14px;transform:translateX(-50%);z-index:4;display:flex;align-items:center;gap:5px;padding:4px 8px;border-radius:999px;background:rgba(10,37,64,.36);backdrop-filter:blur(6px)}
+.detail-dot{width:6px;height:6px;border-radius:999px;border:none;padding:0;background:rgba(255,255,255,.52);transition:width 220ms var(--ease-native),background-color 180ms ease}
+.detail-dot:hover{background:rgba(255,255,255,.85)}
+.detail-dot.on{width:16px;background:#fff}

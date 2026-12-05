@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft, Share2, Heart, Camera, MapPin, Star, Navigation, CirclePlus, CircleCheck,
-  Clock, Waves, UtensilsCrossed, Music, Mountain, Landmark, User, ImagePlus, X, ShieldCheck,
+  Clock, Waves, UtensilsCrossed, Music, Mountain, Landmark, User, ImagePlus, X, ShieldCheck, ChevronLeft, ChevronRight,
 } from 'lucide-react';
 import {
   saveFavorite, removeFavorite, listFavorites, listPlaceReviews, postReview,
@@ -16,6 +16,8 @@ import { haversineKm, formatDistance } from '../geo.js';
 import { PhotoPlaceholder } from '../ui.jsx';
 import { safeExternalUrl } from '../extLinks.js';
 import { shareUrl } from '../siteLinks.js';
+import { shareLink } from '../share.js';
+import { attachCarouselDrag } from '../carousel.js';
 import { canAddPhotos, photoError as validatePhotoFile, MAX_PHOTOS, pendingText } from '../placePhotos.js';
 
 const CAT_ICON = [
@@ -64,6 +66,8 @@ export default function PlaceDetail({ place, coords, hasFix = true, user, pop, s
   const u = user || authUser;
   const [freshPhotoData, setFreshPhotoData] = useState(null);
   const [brokenImgs, setBrokenImgs] = useState({});
+  const [slide, setSlide] = useState(0);
+  const heroTrackRef = useRef(null);
   const p = freshPhotoData ? { ...(place || {}), ...freshPhotoData } : (place || {});
   const [saved, setSaved] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -85,7 +89,10 @@ export default function PlaceDetail({ place, coords, hasFix = true, user, pop, s
   const km = hasFix && Number.isFinite(coords?.lng) && Number.isFinite(coords?.lat)
     ? haversineKm(coords.lng, coords.lat, p.lng, p.lat)
     : null;
-  const photos = (p.photos && p.photos.length) ? p.photos : (p.photo ? [p.photo] : null);
+  const rawPhotos = (p.photos && p.photos.length) ? p.photos : (p.photo ? [p.photo] : []);
+  const photos = rawPhotos.length ? [...new Set(rawPhotos.filter(Boolean))] : null;
+  const uniqueCategories = [...new Map((p.categories || []).filter(Boolean).map(c => [String(c).trim().toLowerCase(), c])).values()];
+  const uniqueWhatToDo = [...new Map((p.whatToDo || []).filter(Boolean).map(item => [String(item).trim().toLowerCase(), item])).values()];
   const addPhotosAvailable = canAddPhotos(p);
   const photosPending = Boolean(pendingPhotos && pendingPhotos.status === 'pending');
   // Scraped visitor reviews travel with a place from the dataset. They are not
@@ -93,6 +100,18 @@ export default function PlaceDetail({ place, coords, hasFix = true, user, pop, s
   const visitorReviews = Array.isArray(p.visitorReviews) ? p.visitorReviews : [];
   // U14-A: a place that only has a location still gets a real image: its static map.
   const heroPhoto = placeImage(p, mapboxToken(), { width: 600, height: 340 });
+  const gallery = photos && photos.length ? photos : (heroPhoto ? [heroPhoto] : []);
+  useEffect(() => { setSlide(0); }, [p.id, p.name]);
+  useEffect(() => attachCarouselDrag(heroTrackRef.current), [gallery.length]);
+  function goToSlide(idx){
+    if (!gallery.length) return;
+    const clamped = Math.max(0, Math.min(gallery.length - 1, idx));
+    setSlide(clamped);
+    const el = heroTrackRef.current;
+    if (el && typeof el.scrollTo === 'function') {
+      el.scrollTo({ left: clamped * el.clientWidth, behavior: 'smooth' });
+    }
+  }
   // Wikimedia images are free-licensed but need attribution: link to the file page.
   const photoCredit = p.photoSource === 'wikimedia' && p.photoPage ? safeExternalUrl(p.photoPage) : '';
   const when = bannerDate(p)
@@ -241,11 +260,11 @@ export default function PlaceDetail({ place, coords, hasFix = true, user, pop, s
     // Inside the APK window.location is https://localhost; share the public
     // site instead, or the recipient gets a dead link.
     const url = shareUrl();
-    try {
-      if (navigator.share) { await navigator.share({ title: p.name, url }); return; }
-      await navigator.clipboard.writeText(url);
-      showToast('Link copied');
-    } catch { /* user cancelled the share sheet */ }
+    const where = p.town ? `${p.name}, ${p.town}` : p.name;
+    const res = await shareLink({ title: p.name || 'LakbAI', text: where ? `Check out ${where} on LakbAI` : '', url });
+    if (res.cancelled) return;
+    if (res.ok && res.method === 'copy') showToast('Link copied');
+    else if (!res.ok) showToast(res.error || 'Could not share link', 'error');
   }
 
   function openPhotoSheet(){
@@ -332,31 +351,86 @@ export default function PlaceDetail({ place, coords, hasFix = true, user, pop, s
 
   return (
     <div style={{ flex:1, overflowY:'auto', background:'#fff' }}>
-      <div style={{ position:'relative', height:250 }}>
-        {heroPhoto && !brokenImgs[heroPhoto]
-          ? (
-            <img
-              data-testid="hero-photo"
-              src={heroPhoto}
-              alt={p.name}
-              referrerPolicy="no-referrer"
-              onError={() => setBrokenImgs(prev => (prev[heroPhoto] ? prev : { ...prev, [heroPhoto]: true }))}
-              style={{ width:'100%', height:'100%', objectFit:'cover' }}
-            />
-          )
-          : <PhotoPlaceholder size={34} label="Photo coming soon"/>}
+      <div className="detail-hero" style={{ position:'relative', height:260, background:'#EDF1F7', overflow:'hidden' }}>
+        {gallery.length > 0 ? (
+          <div
+            ref={heroTrackRef}
+            className="detail-carousel"
+            onScroll={e => {
+              const w = Math.max(1, e.currentTarget.clientWidth);
+              const next = Math.round(e.currentTarget.scrollLeft / w);
+              if (next !== slide) setSlide(next);
+            }}
+          >
+            {gallery.map((src, i) => (
+              <div key={src + '-' + i} className="detail-slide">
+                {!brokenImgs[src] ? (
+                  <img
+                    data-testid={i === 0 ? 'hero-photo' : undefined}
+                    src={src}
+                    alt={i === 0 ? p.name : `${p.name} photo ${i + 1}`}
+                    draggable={false}
+                    referrerPolicy="no-referrer"
+                    onError={() => setBrokenImgs(prev => (prev[src] ? prev : { ...prev, [src]: true }))}
+                    style={{ width:'100%', height:'100%', objectFit:'cover', display:'block' }}
+                  />
+                ) : (
+                  <PhotoPlaceholder size={34} label="Photo coming soon"/>
+                )}
+              </div>
+            ))}
+          </div>
+        ) : (
+          <PhotoPlaceholder size={34} label="Photo coming soon"/>
+        )}
 
-        <button className="icon-btn" data-testid="back-btn" onClick={pop} aria-label="Back" style={{ position:'absolute', left:14, top:14, background:'#fff' }}><ArrowLeft size={18}/></button>
-        <div style={{ position:'absolute', right:14, top:14, display:'flex', gap:8 }}>
-          <button className="icon-btn" onClick={share} aria-label="Share" style={{ background:'#fff' }}><Share2 size={16}/></button>
-          <button className="icon-btn" disabled={saving} onClick={toggleSave} aria-label={saved ? 'Remove from trip' : 'Save to trip'} style={{ background:'#fff', color:saved ? '#DC2626' : 'var(--ink)', opacity:saving ? .6 : 1 }}>
+        {gallery.length > 1 && (
+          <>
+            <button
+              type="button"
+              className="detail-nav prev"
+              aria-label="Previous photo"
+              disabled={slide <= 0}
+              onClick={() => goToSlide(slide - 1)}
+            >
+              <ChevronLeft size={18}/>
+            </button>
+            <button
+              type="button"
+              className="detail-nav next"
+              aria-label="Next photo"
+              disabled={slide >= gallery.length - 1}
+              onClick={() => goToSlide(slide + 1)}
+            >
+              <ChevronRight size={18}/>
+            </button>
+            <div className="detail-dots" role="tablist" aria-label="Photos">
+              {gallery.map((_, i) => (
+                <button
+                  key={i}
+                  type="button"
+                  role="tab"
+                  aria-selected={i === slide}
+                  aria-label={`Photo ${i + 1} of ${gallery.length}`}
+                  className={'detail-dot' + (i === slide ? ' on' : '')}
+                  onClick={() => goToSlide(i)}
+                />
+              ))}
+            </div>
+          </>
+        )}
+
+        <button type="button" className="icon-btn" data-testid="back-btn" onClick={pop} aria-label="Back" style={{ position:'absolute', left:14, top:14, zIndex:5, background:'#fff' }}><ArrowLeft size={18}/></button>
+        <div style={{ position:'absolute', right:14, top:14, zIndex:5, display:'flex', gap:8 }}>
+          <button type="button" className="icon-btn" data-testid="share-btn" onClick={share} aria-label="Share" style={{ background:'#fff' }}><Share2 size={16}/></button>
+          <button type="button" className="icon-btn" disabled={saving} onClick={toggleSave} aria-label={saved ? 'Remove from trip' : 'Save to trip'} style={{ background:'#fff', color:saved ? '#DC2626' : 'var(--ink)', opacity:saving ? .6 : 1 }}>
             <Heart size={16} fill={saved ? 'currentColor' : 'none'}/>
           </button>
         </div>
 
         {photos && (
           <span data-testid="photo-count" style={{ position:'absolute', left:14, bottom:14, display:'inline-flex', alignItems:'center', gap:5, background:'rgba(10,37,64,.62)', color:'#fff', borderRadius:8, padding:'4px 9px', fontSize:10.5, fontWeight:600 }}>
-            <Camera size={11}/> {photos.length} {photos.length === 1 ? 'Photo' : 'Photos'}
+            <Camera size={11}/> {photos.length > 1 ? `${Math.min(slide + 1, photos.length)} / ${photos.length}` : '1 Photo'}
           </span>
         )}
 
@@ -456,20 +530,20 @@ export default function PlaceDetail({ place, coords, hasFix = true, user, pop, s
           <p style={{ margin:'9px 0 0', fontSize:13, lineHeight:1.6, color:'#475569' }}>
             {p.blurb || p.description || p.reason || p.peopleSay || 'A stop in Pangasinan; details coming from guides and visitor reviews.'}
           </p>
-          {(when || p.dateLabel) && (
+          {!when && p.dateLabel && (
             <div style={{ display:'flex', gap:16, marginTop:12, flexWrap:'wrap' }}>
               <span style={{ display:'inline-flex', alignItems:'center', gap:5, fontSize:11.5, color:'var(--muted-ink)' }}>
-                <Clock size={13}/> {when || p.dateLabel}
+                <Clock size={13}/> {p.dateLabel}
               </span>
             </div>
           )}
         </section>
 
-        {(p.whatToDo || []).length > 0 && (
+        {uniqueWhatToDo.length > 0 && (
           <section style={{ marginTop:16, border:'1px solid #EDF1F7', borderRadius:16, padding:14 }}>
             <b style={{ fontSize:14.5 }}>What to Do</b>
             <ul style={{ margin:'9px 0 0', paddingLeft:0, listStyle:'none', display:'grid', gap:8 }}>
-              {p.whatToDo.map(item => (
+              {uniqueWhatToDo.map(item => (
                 <li key={item} style={{ display:'flex', gap:8, fontSize:12.5, lineHeight:1.55, color:'#475569' }}>
                   <CircleCheck size={14} style={{ flex:'0 0 14px', marginTop:2, color:'var(--primary)' }}/>
                   <span>{item}</span>
@@ -479,11 +553,11 @@ export default function PlaceDetail({ place, coords, hasFix = true, user, pop, s
           </section>
         )}
 
-        {(p.categories || []).length > 0 && (
+        {uniqueCategories.length > 0 && (
           <section style={{ marginTop:16 }}>
             <b style={{ fontSize:14.5 }}>What to Expect</b>
             <div style={{ display:'flex', gap:10, marginTop:10, overflowX:'auto', scrollbarWidth:'none' }}>
-              {(p.categories || []).slice(0, 3).map(c => {
+              {uniqueCategories.slice(0, 3).map(c => {
                 const Icon = iconFor(c);
                 return (
                   <div key={c} style={{ flex:'0 0 104px', border:'1px solid #EDF1F7', borderRadius:14, padding:'14px 8px', display:'grid', placeItems:'center', gap:7, background:'#fff' }}>
@@ -593,6 +667,7 @@ export default function PlaceDetail({ place, coords, hasFix = true, user, pop, s
                 data-testid="review-text"
                 rows={2}
                 placeholder="Share a quick tip or what it was like (optional)"
+                style={{ resize:'none' }}
                 value={reviewText}
                 disabled={submittingReview}
                 onChange={e => setReviewText(e.target.value)}

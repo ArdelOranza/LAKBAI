@@ -40,7 +40,7 @@ app.use(cors({
     return cb(Object.assign(new Error('Origin not allowed'), { status: 403 }));
   },
   methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-  allowedHeaders: ['Content-Type', 'X-Admin-Token'],
+  allowedHeaders: ['Content-Type', 'Authorization', 'X-Admin-Token'],
   maxAge: 86400,
 }));
 // Bounded bodies: the chat endpoint caps messages at 500 chars, so a huge JSON
@@ -682,6 +682,17 @@ app.put('/api/admin/places/:id/photos', adminStore.requireAdmin, async (req, res
     const place = await adminPhotos.setPhotos(id, (req.body || {}).photos);
     clearCache();
     res.json({ place });
+  } catch (e) { res.status(e.status || 500).json({ error: e.message }); }
+});
+app.delete('/api/admin/places/:id', adminStore.requireAdmin, async (req, res) => {
+  try {
+    const id = String(req.params.id);
+    await adminPhotos.ready();
+    const exists = allEntries().some(e => e.id === id);
+    if (!exists) return res.status(404).json({ error: 'Place not found: ' + id });
+    const result = await adminPhotos.deletePlace(id);
+    clearCache();
+    res.json(result);
   } catch (e) { res.status(e.status || 500).json({ error: e.message }); }
 });
 app.post('/api/admin/photos/find', adminStore.requireAdmin, async (req, res) => {

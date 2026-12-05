@@ -130,6 +130,7 @@ export const api = {
   findPhoto: (payload) => req('/api/admin/photos/find', { method: 'POST', body: JSON.stringify(payload) }),
   places: () => req('/api/admin/places'),
   setPhotos: (id, photos) => req(`/api/admin/places/${encodeURIComponent(id)}/photos`, { method: 'PUT', body: JSON.stringify({ photos }) }),
+  removePlace: (id) => req(`/api/admin/places/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   // Festivals: curated base + admin additions/edits/deletions.
   festivals: () => req('/api/admin/festivals'),
   createFestival: (data) => req('/api/admin/festivals', { method: 'POST', body: JSON.stringify(data) }),

@@ -36,7 +36,14 @@ describe('cuisineTags', () => {
 describe('browseRows', () => {
   it('filters by kind and town', () => {
     expect(browseRows(S, { kind: 'dining', town: 'Bolinao' }).map(r => r.id)).toEqual(['b']);
-    expect(browseRows(S, { kind: 'beaches', town: 'Bolinao' }).map(r => r.id)).toEqual(['a', 'd']);
+    // 'd' (Bolinao Falls) carries a stale Beach category but its name is inland
+    // nature, so it must never appear under Beaches.
+    expect(browseRows(S, { kind: 'beaches', town: 'Bolinao' }).map(r => r.id)).toEqual(['a']);
+  });
+
+  it('never lists inland nature (falls, rivers) as a beach', () => {
+    const rows = browseRows(S, { kind: 'beaches' });
+    expect(rows.map(r => r.id)).not.toContain('d');
   });
 
   it('sorts nearest first and carries the distance', () => {
@@ -55,7 +62,7 @@ describe('browseRows', () => {
     const near = browseRows(S, { kind: 'beaches', facet: 'Within 5km', coords: BOLINAO });
     expect(near.map(r => r.id)).toEqual(['a']);
     const wide = browseRows(S, { kind: 'beaches', facet: 'Within 10km', coords: BOLINAO });
-    expect(wide.map(r => r.id)).toEqual(['a', 'd', 'e']);
+    expect(wide.map(r => r.id)).toEqual(['a', 'e']);
   });
 });
 

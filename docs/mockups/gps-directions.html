@@ -287,17 +287,28 @@
   @keyframes ptr-spin{to{transform:rotate(270deg)}}
   @keyframes ptr-dash{0%{stroke-dashoffset:42}50%{stroke-dashoffset:12}100%{stroke-dashoffset:42}}
 
-  .screen-stage{flex:1;min-height:0;display:flex;flex-direction:column;overflow-y:auto;padding:10px 18px 92px}
-  .stage-fade{animation:stage-fade 230ms var(--ease-out) both}
-  .stage-tab{animation:stage-tab 190ms var(--ease-out) both}
-  .stage-push{animation:stage-push 230ms var(--ease-out) both}
-  .stage-pop{animation:stage-pop 210ms var(--ease-out) both}
-  .stage-refresh{animation:stage-refresh 230ms var(--ease-out) both}
+  :root{--ease-native:cubic-bezier(.19,1,.22,1);--ease-bounce:cubic-bezier(.34,1.42,.64,1)}
+  .screen-stage{flex:1;min-height:0;display:flex;flex-direction:column;overflow-y:auto;padding:10px 18px 92px;will-change:transform,opacity}
+  .stage-fade{animation:stage-fade 220ms var(--ease-native) both}
+  .stage-tab{animation:stage-tab 210ms var(--ease-native) both}
+  .stage-push{animation:stage-push 290ms var(--ease-native) both}
+  .stage-pop{animation:stage-pop 250ms var(--ease-native) both}
+  .stage-refresh{animation:stage-refresh 270ms var(--ease-native) both}
   @keyframes stage-fade{from{opacity:0}to{opacity:1}}
-  @keyframes stage-tab{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
-  @keyframes stage-push{from{opacity:0;transform:translateX(14px)}to{opacity:1;transform:none}}
-  @keyframes stage-pop{from{opacity:0;transform:translateX(-10px)}to{opacity:1;transform:none}}
-  @keyframes stage-refresh{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+  @keyframes stage-tab{from{opacity:0;transform:translate3d(0,7px,0) scale(.992)}to{opacity:1;transform:none}}
+  @keyframes stage-push{from{opacity:0;transform:translate3d(28px,0,0)}to{opacity:1;transform:none}}
+  @keyframes stage-pop{from{opacity:0;transform:translate3d(-18px,0,0) scale(.988)}to{opacity:1;transform:none}}
+  @keyframes stage-refresh{from{opacity:0;transform:translate3d(0,10px,0) scale(.99)}to{opacity:1;transform:none}}
+  .ptr-bar{transition:transform 360ms var(--ease-native),opacity 220ms ease}
+  .ptr-body{transition:transform 360ms var(--ease-native),opacity 220ms ease}
+  .ptr-bar.ready .ptr-pill{animation:ptr-armed 220ms var(--ease-bounce) both}
+  @keyframes ptr-armed{0%{transform:scale(.95)}100%{transform:scale(1)}}
+  .demo-card{animation:card-rise 260ms var(--ease-native) both}
+  .demo-card:nth-child(2){animation-delay:35ms}
+  .demo-card:active{transform:scale(.972)!important;transition-duration:80ms!important}
+  .demo-hero:active{transform:scale(.976)!important;transition-duration:80ms!important}
+  .demo-tabbar button:active .navdot{transform:scale(.84);transition-duration:80ms}
+  @keyframes card-rise{from{opacity:0;transform:translate3d(0,8px,0)}to{opacity:1;transform:none}}
 
   .demo-h1{font-size:22px;font-weight:800;letter-spacing:-.025em;margin:0}
   .demo-sub{font-size:12.5px;color:#64748B;margin:3px 0 12px;display:flex;align-items:center;gap:4px}
@@ -343,6 +354,23 @@
   @keyframes boot-rise{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
   @keyframes boot-bar{0%{transform:translateX(-110%) scaleX(.7)}50%{transform:translateX(85%) scaleX(1.1)}100%{transform:translateX(260%) scaleX(.7)}}
 
+  .chat-demo-log{display:flex;flex-direction:column;gap:12px;margin-top:8px}
+  .chat-demo-u{align-self:flex-end;max-width:82%;background:#1E2A3B;color:#fff;border-radius:18px 18px 5px 18px;padding:10px 13px;font-size:13px;line-height:1.45;transform-origin:bottom right;animation:chat-user-in 270ms var(--ease-bounce) both}
+  .chat-demo-a{align-self:flex-start;max-width:92%;animation:chat-ai-in 260ms var(--ease-native) both}
+  .chat-demo-a-head{display:flex;align-items:center;gap:7px;font-size:11.5px;font-weight:700;margin-bottom:5px;color:#0F172A}
+  .chat-demo-av{width:24px;height:24px;border-radius:50%;background:#EFF6FF;color:var(--primary);display:grid;place-items:center;animation:ai-avatar-pop 280ms var(--ease-bounce) both}
+  .chat-demo-txt{font-size:13px;line-height:1.5;color:#1E293B;margin:0}
+  .chat-demo-card{margin-top:8px;background:#fff;border:1px solid #E8EDF4;border-radius:14px;padding:10px;display:flex;align-items:center;gap:10px;box-shadow:0 6px 16px -12px rgba(15,23,42,.3);animation:chat-card-in 300ms var(--ease-native) 60ms both}
+  .chat-demo-card:active{transform:scale(.975);transition-duration:80ms}
+  .chat-typing{display:inline-flex;align-items:center;gap:4px;padding:10px 14px;background:#F1F5F9;border-radius:16px 16px 16px 5px;animation:chat-ai-in 200ms var(--ease-native) both}
+  .chat-typing i{width:6px;height:6px;border-radius:50%;background:#64748B;display:block;animation:typing-dot 1s ease-in-out infinite}
+  .chat-typing i:nth-child(2){animation-delay:.15s}
+  .chat-typing i:nth-child(3){animation-delay:.3s}
+  @keyframes typing-dot{0%,80%,100%{transform:translateY(0);opacity:.4}40%{transform:translateY(-4px);opacity:1}}
+  @keyframes chat-user-in{from{opacity:0;transform:translate3d(10px,12px,0) scale(.93)}to{opacity:1;transform:none}}
+  @keyframes chat-ai-in{from{opacity:0;transform:translate3d(-6px,10px,0)}to{opacity:1;transform:none}}
+  @keyframes ai-avatar-pop{from{opacity:0;transform:scale(.8)}to{opacity:1;transform:scale(1)}}
+  @keyframes chat-card-in{from{opacity:0;transform:translate3d(0,12px,0) scale(.98)}to{opacity:1;transform:none}}
   .spin-slow{animation:spin 1s linear infinite}
   @keyframes spin{to{transform:rotate(360deg)}}
   @media (prefers-reduced-motion: reduce){*{animation:none!important;transition:none!important}}
@@ -361,16 +389,16 @@
     <div class="card-group">
       <div class="group-label">Preview Surface</div>
       <div class="mode-switch" role="tablist">
-        <button type="button" role="tab" aria-selected="true" data-view="gps">
+        <button type="button" role="tab" aria-selected="false" data-view="gps">
           <i data-lucide="navigation" style="width:14px;height:14px"></i> GPS Directions
         </button>
-        <button type="button" role="tab" aria-selected="false" data-view="anim">
+        <button type="button" role="tab" aria-selected="true" data-view="anim">
           <i data-lucide="layers" style="width:14px;height:14px"></i> Animations
         </button>
       </div>
 
       <!-- GPS Controls -->
-      <div class="ctrl-section is-on" id="ctrl-gps">
+      <div class="ctrl-section" id="ctrl-gps">
         <div class="group-label">Navigation State</div>
         <div class="chip-grid" id="gpsStateChips">
           <button type="button" class="ctrl-chip is-on" data-mode="turn">Turn-by-Turn</button>
@@ -397,7 +425,7 @@
       </div>
 
       <!-- Animation Controls -->
-      <div class="ctrl-section" id="ctrl-anim">
+      <div class="ctrl-section is-on" id="ctrl-anim">
         <div class="group-label">Trigger Motion</div>
         <div class="chip-grid">
           <button type="button" class="ctrl-chip" id="trigPtr"><i data-lucide="refresh-cw" style="width:13px;height:13px"></i> Pull-to-Refresh</button>
@@ -405,6 +433,7 @@
           <button type="button" class="ctrl-chip" id="trigSheet"><i data-lucide="panel-bottom-open" style="width:13px;height:13px"></i> Bottom Sheet</button>
           <button type="button" class="ctrl-chip" id="trigToast"><i data-lucide="bell" style="width:13px;height:13px"></i> Toast</button>
           <button type="button" class="ctrl-chip" id="trigBoot"><i data-lucide="loader" style="width:13px;height:13px"></i> Boot Refresh</button>
+          <button type="button" class="ctrl-chip" id="trigChat"><i data-lucide="message-square" style="width:13px;height:13px"></i> Chat Reply</button>
         </div>
 
         <div class="note-box">
@@ -419,7 +448,7 @@
     <div class="status-bar"><span>10:45</span><span>5G · GPS</span></div>
 
     <!-- VIEW 1: GPS DIRECTIONS -->
-    <div class="screen-view is-on" id="view-gps">
+    <div class="screen-view" id="view-gps">
       <div class="nav-map">
         <div id="map"></div>
 
@@ -488,7 +517,7 @@
     </div>
 
     <!-- VIEW 2: ANIMATIONS & PULL-TO-REFRESH -->
-    <div class="screen-view" id="view-anim">
+    <div class="screen-view is-on" id="view-anim">
       <div class="app-shell">
         <div class="demo-toast" id="demoToast">
           <span class="tick"><i data-lucide="check" style="width:14px;height:14px"></i></span>
@@ -738,6 +767,25 @@
       `;
       document.getElementById('demoHeroCard').addEventListener('click', () => { inDetail = true; renderAnimScreen('stage-push'); });
       stage.querySelectorAll('[data-open-detail]').forEach(c => c.addEventListener('click', () => { inDetail = true; renderAnimScreen('stage-push'); }));
+    } else if (animTab === 'chat'){
+      stage.innerHTML = `
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px">
+          <div><h2 class="demo-h1" style="font-size:19px">LakbAI Chat</h2><div class="demo-sub" style="margin:2px 0 0">Spring bubbles + staggered cards</div></div>
+          <button type="button" id="demoSendChat" style="border:none;background:var(--primary);color:#fff;border-radius:999px;padding:7px 12px;font:650 11.5px/1 Inter,sans-serif;cursor:pointer">+ Demo Reply</button>
+        </div>
+        <div class="chat-demo-log" id="chatDemoLog">
+          <div class="chat-demo-u">Best beach near Bolinao?</div>
+          <div class="chat-demo-a">
+            <div class="chat-demo-a-head"><span class="chat-demo-av">${ico('compass', 13)}</span> LakbAI</div>
+            <p class="chat-demo-txt">Patar White Sand Beach is your best pick for golden sand and sunset views.</p>
+            <div class="chat-demo-card">
+              <div class="demo-thumb" style="width:38px;height:38px;flex:0 0 38px">${ico('waves', 17)}</div>
+              <div style="min-width:0;flex:1"><b style="font-size:13px;display:block">Patar White Sand Beach</b><span style="font-size:11.5px;color:#64748B">Bolinao · 4.7 ★</span></div>
+            </div>
+          </div>
+        </div>
+      `;
+      document.getElementById('demoSendChat').addEventListener('click', playChatDemo);
     } else {
       const titles = { map:'Pangasinan Map', chat:'LakbAI Chat', saved:'Saved Trips', profile:'Profile' };
       const notes = {
@@ -807,6 +855,40 @@
     const b = document.getElementById('demoBoot'); b.classList.add('show');
     setTimeout(() => { b.classList.remove('show'); renderAnimScreen('stage-refresh'); }, 1400);
   });
+
+  function playChatDemo(){
+    if (animTab !== 'chat' || inDetail){
+      animTab = 'chat'; inDetail = false;
+      document.querySelectorAll('#demoTabbar button').forEach(b => b.classList.toggle('active', b.dataset.tab === 'chat'));
+      renderAnimScreen('stage-tab');
+    }
+    const log = document.getElementById('chatDemoLog');
+    if (!log) return;
+    const u = document.createElement('div');
+    u.className = 'chat-demo-u';
+    u.textContent = 'Where can we eat after?';
+    log.appendChild(u);
+    const t = document.createElement('div');
+    t.className = 'chat-typing';
+    t.innerHTML = '<i></i><i></i><i></i>';
+    setTimeout(() => { log.appendChild(t); log.scrollTop = log.scrollHeight; }, 180);
+    setTimeout(() => {
+      t.remove();
+      const a = document.createElement('div');
+      a.className = 'chat-demo-a';
+      a.innerHTML = `
+        <div class="chat-demo-a-head"><span class="chat-demo-av">${ico('compass', 13)}</span> LakbAI</div>
+        <p class="chat-demo-txt">Try Sungayan Grill for fresh seafood right by the river.</p>
+        <div class="chat-demo-card">
+          <div class="demo-thumb" style="width:38px;height:38px;flex:0 0 38px">${ico('utensils', 16)}</div>
+          <div style="min-width:0;flex:1"><b style="font-size:13px;display:block">Sungayan Grill</b><span style="font-size:11.5px;color:#64748B">Bolinao · Local Seafood</span></div>
+        </div>
+      `;
+      log.appendChild(a);
+      lucide.createIcons();
+    }, 900);
+  }
+  document.getElementById('trigChat').addEventListener('click', playChatDemo);
 
   renderGps();
   renderAnimScreen('stage-tab');

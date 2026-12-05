@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
-import { ArrowLeft, ChevronDown, Plus, MapPin, Star, Check } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { ArrowLeft, ChevronDown, Plus, MapPin, Star, Check, Search, X, Globe } from 'lucide-react';
 import { useAuth } from '../AuthContext.jsx';
 import { fetchCatalogue } from '../catalogue.js';
 import { saveFavorite } from '../store.js';
@@ -12,8 +12,8 @@ import { PhotoPlaceholder } from '../ui.jsx';
 const DINING_FACETS = ['All', 'Seafood', 'Filipino', 'Cafés', 'More'];
 const BEACH_FACETS = ['All', 'Near', 'Within 5km', 'Within 10km'];
 const COPY = {
-  dining: { verb: 'Dining', sub: 'Authentic coastal & regional cuisines', empty: 'No dining spots match this filter yet.' },
-  beaches: { verb: 'Beaches', sub: 'Coastal sands and beauties', empty: 'No beaches match this filter yet.' },
+  dining: { verb: 'Dining', sub: 'Authentic coastal & regional cuisines', empty: 'No dining spots match this filter yet.', searchHint: 'Search dining towns…' },
+  beaches: { verb: 'Beaches', sub: 'Coastal sands and beauties', empty: 'No beaches match this filter yet.', searchHint: 'Search coastal towns…' },
 };
 
 export default function Browse({ kind = 'beaches', coords, hasFix = true, push, pop, showToast }){
@@ -27,6 +27,7 @@ export default function Browse({ kind = 'beaches', coords, hasFix = true, push, 
   const [facet, setFacet] = useState('All');
   const [busy, setBusy] = useState(true);
   const [townOpen, setTownOpen] = useState(false);
+  const [townQuery, setTownQuery] = useState('');
   const [brokenImgs, setBrokenImgs] = useState({});
   const manualTownRef = useRef(false);
 
@@ -36,6 +37,7 @@ export default function Browse({ kind = 'beaches', coords, hasFix = true, push, 
     setFacet('All');
     setBusy(true);
     setTownOpen(false);
+    setTownQuery('');
     fetchCatalogue()
       .then(list => {
         if (!alive) return;
@@ -55,7 +57,7 @@ export default function Browse({ kind = 'beaches', coords, hasFix = true, push, 
   }, [fix?.lng, fix?.lat, spots, kind]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
-    if (!townOpen) return undefined;
+    if (!townOpen) { setTownQuery(''); return undefined; }
     const onKey = e => { if (e.key === 'Escape') setTownOpen(false); };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -63,6 +65,22 @@ export default function Browse({ kind = 'beaches', coords, hasFix = true, push, 
 
   const towns = townsFor(spots, kind);
   const townOptions = [ALL_TOWNS, ...towns];
+
+  const townCounts = useMemo(() => {
+    const allKindRows = browseRows(spots, { kind, town: ALL_TOWNS, facet: 'All', coords: fix });
+    const counts = { [ALL_TOWNS]: allKindRows.length };
+    for (const p of allKindRows) {
+      if (p.town) counts[p.town] = (counts[p.town] || 0) + 1;
+    }
+    return counts;
+  }, [spots, kind, fix]);
+
+  const filteredTowns = useMemo(() => {
+    const q = townQuery.trim().toLowerCase();
+    if (!q) return townOptions;
+    return townOptions.filter(t => t.toLowerCase().includes(q));
+  }, [townOptions, townQuery]);
+
   const baseRows = town ? browseRows(spots, { kind, town, facet: 'All', coords: fix }) : [];
   const hasNearbyBeach = Boolean(fix && baseRows.some(p => p.km != null && p.km <= 10));
   const showDistChips = kind === 'beaches' && hasNearbyBeach;
@@ -89,33 +107,94 @@ export default function Browse({ kind = 'beaches', coords, hasFix = true, push, 
         <div className="town-wrap">
           <button
             type="button"
-            className="town-trigger"
+            className={'town-trigger' + (townOpen ? ' is-open' : '')}
             data-testid="browse-town"
             aria-haspopup="listbox"
             aria-expanded={townOpen}
             onClick={() => setTownOpen(o => !o)}
           >
             <span>{copy.verb} in {town || 'Pangasinan'}</span>
-            <ChevronDown size={18} className={townOpen ? 'up' : ''}/>
+            <span className="town-chev" aria-hidden="true">
+              <ChevronDown size={15} className={townOpen ? 'up' : ''}/>
+            </span>
           </button>
 
           {townOpen && (
             <>
-              <button type="button" className="town-scrim" aria-label="Close town list" onClick={() => setTownOpen(false)}/>
-              <div className="town-pop" role="listbox" aria-label="Choose a town">
-                {townOptions.map(t => (
+              <button
+                type="button"
+                className="town-sheet-backdrop"
+                aria-label="Close town list"
+                onClick={() => setTownOpen(false)}
+              />
+              <div className="town-sheet" role="dialog" aria-label="Choose a town">
+                <div className="town-sheet-grab" aria-hidden="true"/>
+                <div className="town-sheet-top">
+                  <b>Choose a town</b>
                   <button
-                    key={t}
                     type="button"
-                    role="option"
-                    aria-selected={t === town}
-                    className={'town-opt' + (t === town ? ' on' : '')}
-                    onClick={() => { manualTownRef.current = true; setTown(t); setFacet('All'); setTownOpen(false); }}
+                    className="town-sheet-close"
+                    aria-label="Close"
+                    onClick={() => setTownOpen(false)}
                   >
-                    <span>{t}</span>
-                    {t === town && <Check size={15}/>}
+                    <X size={15}/>
                   </button>
-                ))}
+                </div>
+                <div className="town-sheet-search">
+                  <Search size={15} color="#94A3B8"/>
+                  <input
+                    type="text"
+                    value={townQuery}
+                    onChange={e => setTownQuery(e.target.value)}
+                    placeholder={copy.searchHint || 'Search towns…'}
+                    aria-label="Search towns"
+                    autoComplete="off"
+                  />
+                  {townQuery && (
+                    <button
+                      type="button"
+                      className="town-sheet-clear"
+                      aria-label="Clear search"
+                      onClick={() => setTownQuery('')}
+                    >
+                      <X size={13}/>
+                    </button>
+                  )}
+                </div>
+                <div className="town-sheet-list" role="listbox" aria-label="Choose a town">
+                  {filteredTowns.length > 0 ? filteredTowns.map(t => {
+                    const selected = t === town;
+                    const count = townCounts[t] ?? 0;
+                    return (
+                      <button
+                        key={t}
+                        type="button"
+                        role="option"
+                        aria-selected={selected}
+                        className={'town-opt' + (selected ? ' on' : '')}
+                        onClick={() => {
+                          manualTownRef.current = true;
+                          setTown(t);
+                          setFacet('All');
+                          setTownOpen(false);
+                        }}
+                      >
+                        <span className="town-opt-left">
+                          {t === ALL_TOWNS
+                            ? <Globe size={15} color={selected ? 'var(--primary)' : '#94A3B8'}/>
+                            : <MapPin size={15} color={selected ? 'var(--primary)' : '#94A3B8'}/>}
+                          <span className="town-opt-name">{t}</span>
+                        </span>
+                        <span className="town-opt-right">
+                          <span className="town-count">{count}</span>
+                          {selected && <Check size={15} color="var(--primary)"/>}
+                        </span>
+                      </button>
+                    );
+                  }) : (
+                    <p className="town-sheet-empty">No matching towns</p>
+                  )}
+                </div>
               </div>
             </>
           )}
@@ -172,7 +251,11 @@ export default function Browse({ kind = 'beaches', coords, hasFix = true, push, 
               </div>
 
               <div style={{ flex:1, minWidth:0 }}>
-                {p.fees != null && <span style={{ display:'block', fontSize:10.5, color:'var(--muted-ink)' }}>{feeLabel(p.fees)}</span>}
+                {p.fees != null && (
+                  <span style={{ display:'block', fontSize:10.5, color:'var(--muted-ink)', overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap', marginBottom:2 }}>
+                    {feeLabel(p.fees)}
+                  </span>
+                )}
                 <b style={{ display:'block', fontSize:14.5, lineHeight:1.3, overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap' }}>{p.name}</b>
                 <p style={{ margin:'4px 0 0', fontSize:11.5, color:'var(--muted-ink)', display:'flex', alignItems:'center', gap:4, overflow:'hidden' }}>
                   <MapPin size={11} color="var(--primary)"/>

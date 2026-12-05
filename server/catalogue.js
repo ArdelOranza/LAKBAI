@@ -76,13 +76,81 @@ function leanEntry(e){
   };
 }
 
+const GENERIC_WORDS = new Set([
+  'pangasinan','city','town','municipality','barangay','brgy','the','and','of','in','at','de','del','la','las','san','santa','sto','st','saint','our','lady','park','plaza','beach','white','sand','resort','hotel','restaurant','cafe','coffee','church','parish','basilica','cathedral','shrine','falls','river','cave','island','islands','national','provincial','public','center','area','grounds','view','house','memorial','heritage','museum','baywalk','trail','adventure','spring','springs','hot','cold','hotspring','eco','sm','central','mall','drive','thru','branch',
+]);
+
+function coreName(name){
+  return String(name || '')
+    .toLowerCase()
+    .replace(/\([^)]*\)/g, ' ')
+    .replace(/\b(?:white\s+sand|white|public|area|grounds|the|in\s+[a-z]+)\b/g, ' ')
+    .replace(/&/g, ' and ')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function sigWords(name){
+  return coreName(name).split(' ').filter(w => w.length >= 3 && !GENERIC_WORDS.has(w));
+}
+
+function samePlace(a, b){
+  if (placeKey(a) === placeKey(b)) return true;
+  const ta = canonicalTown(a && a.town);
+  const tb = canonicalTown(b && b.town);
+  if (ta && tb && ta !== tb) return false;
+  const ca = coreName(a.name);
+  const cb = coreName(b.name);
+  if (!ca || !cb) return false;
+  if (ca === cb) return true;
+  if (/manaoag/i.test(a.name) && /manaoag/i.test(b.name) && /basilica|church/i.test(a.name) && /basilica|church/i.test(b.name)) return true;
+  const km = haversineKm(a.lng, a.lat, b.lng, b.lat);
+  if (km == null || km > 1.5) return false;
+  if (ca.length >= 6 && cb.length >= 6 && (ca.includes(cb) || cb.includes(ca))) return true;
+  // Require close distance (< 300m) + shared distinctive words (avoids merging mall tenants)
+  if (km <= 0.3){
+    const wa = new Set(sigWords(a.name));
+    const wb = sigWords(b.name);
+    const shared = wb.filter(w => wa.has(w));
+    if (shared.length >= 2) return true;
+    if (shared.length === 1 && wa.size === 1 && wb.length === 1) return true;
+  }
+  return false;
+}
+
+function mergeSpotWithDataset(spot, entry){
+  const mergedPhotos = spot.photos && spot.photos.length ? spot.photos : (entry.photos || []);
+  const mergedPhoto = spot.photo || entry.photo || (mergedPhotos[0] || null);
+  return {
+    ...spot,
+    rating: spot.rating != null ? spot.rating : entry.rating,
+    reviews: spot.reviews || entry.reviews || '',
+    fees: spot.fees != null ? spot.fees : entry.fees,
+    address: spot.address || entry.address || '',
+    description: spot.description || entry.description || '',
+    festival: spot.festival || entry.festival || '',
+    activities: (spot.activities && spot.activities.length) ? spot.activities : (entry.activities || []),
+    photos: mergedPhotos,
+    photo: mergedPhoto,
+    photoSource: spot.photoSource || entry.photoSource,
+  };
+}
+
 function buildCatalogue({ curated = [], dataset = [] } = {}){
   const spots = (Array.isArray(curated) ? curated : []).filter(hasPoint).map(leanSpot);
-  const curatedKeys = new Set(spots.map(placeKey));
-  const rows = (Array.isArray(dataset) ? dataset : [])
-    .filter(hasPoint)
-    .filter(e => !curatedKeys.has(placeKey(e)))
-    .map(leanEntry);
+  const entries = (Array.isArray(dataset) ? dataset : []).filter(hasPoint).map(leanEntry);
+  const rows = [];
+
+  for (const e of entries){
+    const matchIdx = spots.findIndex(s => samePlace(s, e));
+    if (matchIdx >= 0){
+      spots[matchIdx] = mergeSpotWithDataset(spots[matchIdx], e);
+      continue;
+    }
+    if (rows.some(r => samePlace(r, e))) continue;
+    rows.push(e);
+  }
   return [...spots, ...rows];
 }
 
