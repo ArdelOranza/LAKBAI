@@ -1,0 +1,384 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LakbAI · Add photos mockup</title>
+<style>
+  :root{
+    --primary:#0066FF; --primary-strong:#0052CC; --ink:#0A2540;
+    --muted:#64748B; --line:#E2E8F0; --soft:#F5F8FC; --accent:#EA580C;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0}
+  body{
+    background:#E8EEF6; color:var(--ink);
+    font-family:'Segoe UI', system-ui, -apple-system, sans-serif;
+    -webkit-font-smoothing:antialiased;
+  }
+  .page{max-width:640px;margin:0 auto;padding:26px 22px 48px}
+  .eyebrow{font-size:10.5px;letter-spacing:1.4px;text-transform:uppercase;font-weight:800;color:var(--primary)}
+  h1.page-title{font-size:24px;line-height:1.18;letter-spacing:-.45px;margin:6px 0 4px}
+  .page-sub{margin:0;color:var(--muted);font-size:12.5px;line-height:1.5}
+
+  .tabs{display:flex;gap:6px;background:#DCE6F2;border:1px solid #D2DFEE;border-radius:999px;padding:4px;margin:18px 0 20px}
+  .tabs button{
+    flex:1;border:none;background:transparent;border-radius:999px;padding:8px 6px;
+    font:700 11.5px/1.15 'Segoe UI',system-ui,sans-serif;color:#4A6580;cursor:pointer;
+    display:flex;align-items:center;justify-content:center;gap:6px;white-space:nowrap
+  }
+  .tabs button .n{width:17px;height:17px;border-radius:50%;background:#C9D8EA;color:#33506E;font-size:10px;display:grid;place-items:center;flex:0 0 17px}
+  .tabs button[aria-selected="true"]{background:#fff;color:var(--primary);box-shadow:0 2px 8px rgba(10,37,64,.12)}
+  .tabs button[aria-selected="true"] .n{background:var(--primary);color:#fff}
+
+  .stage{display:flex;justify-content:center}
+  figure{margin:0;display:none;width:100%;justify-items:center}
+  figure.on{display:grid}
+
+  .phone{
+    width:382px;max-width:100%;height:788px;background:#fff;border-radius:38px;overflow:hidden;
+    border:9px solid #0C1524;box-shadow:0 30px 60px -28px rgba(10,37,64,.55);
+    position:relative;display:flex;flex-direction:column;
+  }
+  .screen{flex:1;overflow:hidden;position:relative;background:#fff}
+  .scroll{height:100%;overflow:hidden}
+  figcaption{display:flex;gap:9px;align-items:flex-start;margin-top:15px;font-size:13px;font-weight:700;color:#243B53;max-width:420px}
+  .step{width:22px;height:22px;border-radius:50%;background:var(--primary);color:#fff;font-size:11.5px;font-weight:800;display:grid;place-items:center;flex:0 0 22px;margin-top:1px}
+  .cap b{display:block;font-size:13px}
+  .cap span{display:block;font-weight:500;color:var(--muted);font-size:11.5px;line-height:1.5;margin-top:2px}
+
+  /* ---------- hero ---------- */
+  .hero{position:relative;height:276px;background:#DCE7E3;overflow:hidden}
+  .hero svg.map{position:absolute;inset:0;width:100%;height:100%}
+  .round-btn{
+    position:absolute;width:38px;height:38px;border-radius:50%;background:#fff;border:none;
+    display:grid;place-items:center;box-shadow:0 4px 14px rgba(10,37,64,.18);color:#0A2540;cursor:pointer;
+  }
+  .hero .back{left:14px;top:14px}
+  .hero .share{right:58px;top:14px}
+  .hero .heart{right:14px;top:14px}
+  .add-pill{
+    position:absolute;right:14px;bottom:14px;display:inline-flex;align-items:center;gap:7px;
+    background:#fff;color:var(--primary);border:none;border-radius:999px;padding:9px 14px 9px 11px;
+    font:700 12.5px/1 'Segoe UI',system-ui,sans-serif;box-shadow:0 8px 22px -6px rgba(10,37,64,.45);cursor:pointer;
+    animation:pulse 2.4s ease-in-out infinite;
+  }
+  @keyframes pulse{0%,100%{box-shadow:0 8px 22px -6px rgba(10,37,64,.45),0 0 0 0 rgba(0,102,255,.25)}50%{box-shadow:0 8px 22px -6px rgba(10,37,64,.45),0 0 0 7px rgba(0,102,255,0)}}
+  .add-pill svg{width:15px;height:15px}
+
+  /* ---------- detail body ---------- */
+  .body{padding:14px 16px 24px}
+  .detail-title{font-size:24px;line-height:1.16;letter-spacing:-.6px;font-weight:750;margin:0}
+  .loc{display:flex;gap:5px;align-items:flex-start;font-size:12.5px;margin:7px 0 0;line-height:1.45}
+  .loc svg{width:13px;height:13px;flex:0 0 13px;margin-top:2px;color:var(--accent)}
+  .actions{display:flex;gap:10px;margin-top:14px}
+  .btn{flex:1;min-height:46px;border-radius:999px;font:600 14px/1 'Segoe UI',system-ui,sans-serif;display:inline-flex;align-items:center;justify-content:center;gap:8px;cursor:pointer}
+  .btn-ghost{background:#fff;border:1px solid var(--line);color:var(--ink)}
+  .btn-primary{background:var(--primary);border:1px solid var(--primary);color:#fff;box-shadow:0 8px 20px -12px rgba(0,102,255,.8)}
+  .btn svg{width:16px;height:16px}
+  .card{border:1px solid #EDF1F7;border-radius:16px;padding:13px 14px;margin-top:16px}
+  .card-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
+  .card-head b{font-size:14px}
+  .free{font-size:9.5px;letter-spacing:.7px;font-weight:800;color:var(--primary);text-transform:uppercase}
+  .blurb{font-size:12.5px;line-height:1.58;color:#475569;margin:9px 0 0}
+  .section-title{font-size:14px;font-weight:750;margin:18px 0 0}
+  .expect{display:flex;gap:10px;margin-top:10px}
+  .expect .tile{width:104px;border:1px solid #EDF1F7;border-radius:14px;padding:13px 8px;display:grid;place-items:center;gap:7px;text-align:center;font-size:10.5px;font-weight:600;line-height:1.25}
+  .expect .ico{width:34px;height:34px;border-radius:50%;background:#EFF6FF;color:var(--primary);display:grid;place-items:center}
+  .expect .ico svg{width:16px;height:16px}
+  .toast{
+    position:absolute;left:16px;right:16px;bottom:18px;background:#0F2A47;color:#fff;border-radius:12px;
+    padding:11px 13px;font-size:12px;box-shadow:0 12px 30px -12px rgba(0,0,0,.5);display:flex;gap:8px;align-items:center
+  }
+  .toast svg{width:15px;height:15px;flex:0 0 15px;color:#7DD3A7}
+  .pending-pill{
+    position:absolute;right:14px;bottom:14px;display:inline-flex;align-items:center;gap:6px;
+    background:rgba(255,255,255,.96);color:#8A5A00;border-radius:999px;padding:8px 12px;
+    font:700 11.5px/1 'Segoe UI',system-ui,sans-serif;box-shadow:0 8px 22px -8px rgba(10,37,64,.4)
+  }
+  .pending-pill svg{width:13px;height:13px}
+
+  /* ---------- sheet ---------- */
+  .scrim{position:absolute;inset:0;background:rgba(10,37,64,.46);backdrop-filter:blur(1.5px)}
+  .sheet{
+    position:absolute;left:0;right:0;bottom:0;background:#fff;border-radius:24px 24px 0 0;
+    padding:8px 18px 18px;box-shadow:0 -18px 50px -18px rgba(10,37,64,.55);
+  }
+  .grab{width:38px;height:4px;border-radius:999px;background:#D7DFE9;margin:2px auto 12px}
+  .sheet h2{font-size:20px;letter-spacing:-.35px;margin:0}
+  .sheet .sub{font-size:12px;color:var(--muted);margin:3px 0 0;line-height:1.45}
+  .slots{display:grid;grid-template-columns:repeat(3,1fr);gap:9px;margin-top:14px}
+  .slot{aspect-ratio:1;border-radius:13px;position:relative;overflow:hidden;background:var(--soft);border:1px dashed #C9D5E3;display:grid;place-items:center;color:var(--primary);cursor:pointer}
+  .slot.add{gap:4px;font-size:9.5px;font-weight:700;line-height:1.2;text-align:center;background:#F7FAFF;border:1.5px dashed #B9CCE4}
+  .slot.add svg{width:20px;height:20px}
+  .slot .thumb{position:absolute;inset:0}
+  .slot .thumb.a{background:
+    radial-gradient(120% 80% at 20% 15%, #D8F0FF 0 28%, transparent 29%),
+    linear-gradient(160deg,#9AD8C8 0 42%,#4FA9C9 43% 70%,#2E6F8E 71%)}
+  .slot .thumb.b{background:
+    radial-gradient(90% 60% at 70% 20%, #FDE68A 0 22%, transparent 23%),
+    linear-gradient(165deg,#BFE3F5 0 38%,#7FC7A6 39% 100%)}
+  .slot .x{position:absolute;right:5px;top:5px;width:21px;height:21px;border-radius:50%;border:none;background:rgba(10,37,64,.68);color:#fff;display:grid;place-items:center;font-size:11px;cursor:pointer}
+  .slot .tag{position:absolute;left:5px;bottom:5px;background:rgba(10,37,64,.7);color:#fff;font-size:8.5px;font-weight:700;border-radius:5px;padding:2px 5px}
+  .helper{font-size:10.5px;color:var(--muted);margin:10px 0 0}
+  .notice{display:flex;gap:9px;background:#F0F6FF;border:1px solid #D9E8FF;border-radius:11px;padding:9px 10px;margin-top:12px}
+  .notice svg{width:16px;height:16px;flex:0 0 16px;color:var(--primary);margin-top:1px}
+  .notice p{margin:0;font-size:10.5px;line-height:1.45;color:#31506F}
+  .sheet .btn-primary{width:100%;margin-top:13px;min-height:46px}
+  .fine{font-size:9.5px;color:#94A3B8;text-align:center;margin:8px 0 0}
+  .counter{font-size:10.5px;color:var(--muted);font-weight:600;float:right;margin-top:2px}
+
+  .flow{display:flex;gap:7px;justify-content:center;flex-wrap:wrap;margin-top:26px;align-items:center}
+  .flow .chip{background:#fff;border:1px solid #DBE5F1;border-radius:999px;padding:6px 10px;font-size:11px;font-weight:600;color:#334E68;display:inline-flex;gap:6px;align-items:center}
+  .flow .chip b{width:16px;height:16px;border-radius:50%;background:#EAF2FF;color:var(--primary);font-size:10px;display:grid;place-items:center}
+  .flow .arrow{color:#9FB2C6;font-size:13px}
+  .foot{max-width:520px;margin:16px auto 0;text-align:center;font-size:11px;color:#5B7189;line-height:1.55}
+  .hint{margin:14px auto 0;text-align:center;font-size:11.5px;color:#3E5C7A}
+  .hint kbd{background:#fff;border:1px solid #D5E2F0;border-radius:6px;padding:2px 6px;font:600 10.5px 'Segoe UI',system-ui,sans-serif;color:var(--primary)}
+  .reset{display:block;margin:18px auto 0;background:none;border:none;color:#6B8199;font:600 11px 'Segoe UI',system-ui,sans-serif;cursor:pointer;text-decoration:underline}
+
+  @media (max-height:700px){ .phone{height:690px} .hero{height:238px} }
+</style>
+</head>
+<body>
+<div class="page">
+  <div class="eyebrow">LakbAI · mockup</div>
+  <h1 class="page-title">Add photos for places with none</h1>
+  <p class="page-sub">Traveller detail screen · signed-in · moderated before publishing</p>
+
+  <div class="tabs" role="tablist" aria-label="Mockup states">
+    <button type="button" role="tab" aria-selected="true" data-state="1"><span class="n">1</span> No photo</button>
+    <button type="button" role="tab" aria-selected="false" data-state="2"><span class="n">2</span> Add photos</button>
+    <button type="button" role="tab" aria-selected="false" data-state="3"><span class="n">3</span> Pending</button>
+  </div>
+
+  <div class="stage">
+
+    <!-- ============ SCREEN 1 ============ -->
+    <figure class="on" data-screen="1">
+      <div class="phone">
+        <div class="screen">
+          <div class="scroll">
+            <div class="hero">
+              <svg class="map" viewBox="0 0 382 286" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+                <rect width="382" height="286" fill="#E7E1D8"/>
+                <path d="M-20 160 C40 135 70 175 110 150 C155 122 185 155 220 130 C255 106 300 128 410 96 L410 300 L-20 300 Z" fill="#9FD4EA"/>
+                <path d="M-20 120 C35 105 65 130 105 118 C150 105 185 132 230 110 C280 85 330 104 410 78 L410 100 C330 126 280 108 232 132 C185 155 150 128 107 141 C66 153 36 128 -20 143 Z" fill="#7FC3DE" opacity=".65"/>
+                <path d="M30 0 C55 60 35 120 70 160 C100 195 90 240 110 300" fill="none" stroke="#F8F4EC" stroke-width="8"/>
+                <path d="M250 0 C235 55 270 90 255 140 C240 190 270 230 262 300" fill="none" stroke="#F8F4EC" stroke-width="7"/>
+                <path d="M0 90 C80 85 120 60 190 66 C260 72 300 40 382 46" fill="none" stroke="#FFFFFF" stroke-width="5" opacity=".85"/>
+                <path d="M0 210 C90 195 130 225 200 205 C270 185 320 205 382 190" fill="none" stroke="#FFFFFF" stroke-width="4" opacity=".75"/>
+                <g fill="#6E7F8D" font-family="Segoe UI, sans-serif" font-size="8.5" font-weight="600">
+                  <text x="206" y="105" fill="#2C6E8F">Bolinao Transit House</text>
+                  <text x="60" y="245" fill="#5C6B78">Balingasay River</text>
+                  <text x="286" y="64" fill="#5C6B78">Balingasay</text>
+                </g>
+                <circle cx="196" cy="150" r="6" fill="#0066FF" stroke="#fff" stroke-width="2.5"/>
+                <circle cx="196" cy="150" r="16" fill="none" stroke="#0066FF" stroke-width="1.5" opacity=".35"/>
+              </svg>
+              <button class="round-btn back" aria-label="Back">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M15 18l-6-6 6-6"/></svg>
+              </button>
+              <button class="round-btn share" aria-label="Share">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="18" cy="5" r="2.4"/><circle cx="6" cy="12" r="2.4"/><circle cx="18" cy="19" r="2.4"/><path d="M8.2 10.9l7.6-4.4M8.2 13.1l7.6 4.4"/></svg>
+              </button>
+              <button class="round-btn heart" aria-label="Save">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M20.8 5.9a5.4 5.4 0 0 0-7.7 0L12 7l-1.1-1.1a5.4 5.4 0 0 0-7.7 7.7L12 22l8.8-8.4a5.4 5.4 0 0 0 0-7.7z"/></svg>
+              </button>
+
+              <button class="add-pill" data-go="2">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h3l1.5-2h7L17 8h3a1.5 1.5 0 0 1 1.5 1.5V19a1.5 1.5 0 0 1-1.5 1.5H4A1.5 1.5 0 0 1 2.5 19V9.5A1.5 1.5 0 0 1 4 8z"/><circle cx="12" cy="13.5" r="3.4"/></svg>
+                Add photos
+              </button>
+            </div>
+
+            <div class="body">
+              <h1 class="detail-title">Balingasay River &amp;<br>Virgin River Cruise</h1>
+              <p class="loc">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 10c0 6-8 12-8 12S4 16 4 10a8 8 0 1 1 16 0z"/><circle cx="12" cy="10" r="2.6"/></svg>
+                <span>9V33+3P2, Barangay Balingasay, Bolinao, 2406 Pangasinan</span>
+              </p>
+
+              <div class="actions">
+                <button class="btn btn-ghost">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 11l18-8-8 18-2-8-8-2z"/></svg>
+                  Directions
+                </button>
+                <button class="btn btn-primary">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/></svg>
+                  Save to Trip
+                </button>
+              </div>
+
+              <div class="card">
+                <div class="card-head"><b>About the Destination</b><span class="free">Free entry</span></div>
+                <p class="blurb">Recognized as one of the cleanest inland bodies of water in Luzon and the Philippines, the 5-kilometer Balingasay River flows from the mountain waterfalls of Samang Norte through a lush 15-hectare mangrove sanctuary.</p>
+              </div>
+
+              <div class="section-title">What to Expect</div>
+              <div class="expect">
+                <div class="tile">
+                  <span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 7c2-2 4 2 6 0s4 2 6 0 4 2 6 0M3 12c2-2 4 2 6 0s4 2 6 0 4 2 6 0M3 17c2-2 4 2 6 0s4 2 6 0 4 2 6 0"/></svg></span>
+                  Waterfall, Spring<br>&amp; River
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <figcaption>
+        <span class="step">1</span>
+        <span class="cap"><b>No photo yet — one clear action</b><span>A white “Add photos” pill sits on the hero where the photo count normally is. Tap it to continue.</span></span>
+      </figcaption>
+      <p class="hint">Tap <kbd>Add photos</kbd> on the phone to see the upload sheet →</p>
+    </figure>
+
+    <!-- ============ SCREEN 2 ============ -->
+    <figure data-screen="2">
+      <div class="phone">
+        <div class="screen">
+          <div class="scroll">
+            <div class="hero">
+              <svg class="map" viewBox="0 0 382 286" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+                <rect width="382" height="286" fill="#E7E1D8"/>
+                <path d="M-20 160 C40 135 70 175 110 150 C155 122 185 155 220 130 C255 106 300 128 410 96 L410 300 L-20 300 Z" fill="#9FD4EA"/>
+                <path d="M-20 120 C35 105 65 130 105 118 C150 105 185 132 230 110 C280 85 330 104 410 78 L410 100 C330 126 280 108 232 132 C185 155 150 128 107 141 C66 153 36 128 -20 143 Z" fill="#7FC3DE" opacity=".65"/>
+                <path d="M30 0 C55 60 35 120 70 160 C100 195 90 240 110 300" fill="none" stroke="#F8F4EC" stroke-width="8"/>
+                <path d="M250 0 C235 55 270 90 255 140 C240 190 270 230 262 300" fill="none" stroke="#F8F4EC" stroke-width="7"/>
+                <circle cx="196" cy="150" r="6" fill="#0066FF" stroke="#fff" stroke-width="2.5"/>
+              </svg>
+            </div>
+            <div class="body">
+              <h1 class="detail-title">Balingasay River &amp;<br>Virgin River Cruise</h1>
+              <p class="loc">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 10c0 6-8 12-8 12S4 16 4 10a8 8 0 1 1 16 0z"/><circle cx="12" cy="10" r="2.6"/></svg>
+                <span>9V33+3P2, Barangay Balingasay, Bolinao, 2406 Pangasinan</span>
+              </p>
+            </div>
+          </div>
+
+          <div class="scrim"></div>
+
+          <div class="sheet">
+            <div class="grab"></div>
+            <h2>Add photos <span class="counter">2 / 3</span></h2>
+            <p class="sub">Balingasay River &amp; Virgin River Cruise</p>
+
+            <div class="slots">
+              <div class="slot">
+                <span class="thumb a"></span>
+                <button class="x" aria-label="Remove photo">✕</button>
+                <span class="tag">Your photo</span>
+              </div>
+              <div class="slot">
+                <span class="thumb b"></span>
+                <button class="x" aria-label="Remove photo">✕</button>
+                <span class="tag">Your photo</span>
+              </div>
+              <button class="slot add">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M4 8h3l1.5-2h7L17 8h3a1.5 1.5 0 0 1 1.5 1.5V19a1.5 1.5 0 0 1-1.5 1.5H4A1.5 1.5 0 0 1 2.5 19V9.5A1.5 1.5 0 0 1 4 8z"/><circle cx="12" cy="13.5" r="3.4"/></svg>
+                Add photo
+              </button>
+            </div>
+
+            <p class="helper">Up to 3 photos · JPEG, PNG or WebP · 5 MB each</p>
+
+            <div class="notice">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 3v5c0 4.6-3 8.4-7 10-4-1.6-7-5.4-7-10V6l7-3z"/><path d="M9.5 12l1.7 1.7 3.5-3.7"/></svg>
+              <p><b>Photos are reviewed before they appear.</b> An admin checks them first, so the place stays trustworthy.</p>
+            </div>
+
+            <button class="btn btn-primary" data-go="3">Submit for review</button>
+            <p class="fine">By submitting, you confirm these are photos you took.</p>
+          </div>
+        </div>
+      </div>
+      <figcaption>
+        <span class="step">2</span>
+        <span class="cap"><b>Pick up to 3, then submit</b><span>Native camera/gallery picker. Same 5 MB and JPEG/PNG/WebP rules as “Add a place”. Photos stay private while pending.</span></span>
+      </figcaption>
+      <p class="hint">Tap <kbd>Submit for review</kbd> to see the pending state →</p>
+    </figure>
+
+    <!-- ============ SCREEN 3 ============ -->
+    <figure data-screen="3">
+      <div class="phone">
+        <div class="screen">
+          <div class="scroll">
+            <div class="hero">
+              <svg class="map" viewBox="0 0 382 286" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+                <rect width="382" height="286" fill="#E7E1D8"/>
+                <path d="M-20 160 C40 135 70 175 110 150 C155 122 185 155 220 130 C255 106 300 128 410 96 L410 300 L-20 300 Z" fill="#9FD4EA"/>
+                <path d="M-20 120 C35 105 65 130 105 118 C150 105 185 132 230 110 C280 85 330 104 410 78 L410 100 C330 126 280 108 232 132 C185 155 150 128 107 141 C66 153 36 128 -20 143 Z" fill="#7FC3DE" opacity=".65"/>
+                <path d="M30 0 C55 60 35 120 70 160 C100 195 90 240 110 300" fill="none" stroke="#F8F4EC" stroke-width="8"/>
+                <path d="M250 0 C235 55 270 90 255 140 C240 190 270 230 262 300" fill="none" stroke="#F8F4EC" stroke-width="7"/>
+                <circle cx="196" cy="150" r="6" fill="#0066FF" stroke="#fff" stroke-width="2.5"/>
+              </svg>
+              <button class="round-btn back" aria-label="Back">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M15 18l-6-6 6-6"/></svg>
+              </button>
+              <span class="pending-pill">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+                2 photos · pending review
+              </span>
+            </div>
+            <div class="body">
+              <h1 class="detail-title">Balingasay River &amp;<br>Virgin River Cruise</h1>
+              <p class="loc">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 10c0 6-8 12-8 12S4 16 4 10a8 8 0 1 1 16 0z"/><circle cx="12" cy="10" r="2.6"/></svg>
+                <span>9V33+3P2, Barangay Balingasay, Bolinao, 2406 Pangasinan</span>
+              </p>
+              <div class="actions">
+                <button class="btn btn-ghost">Directions</button>
+                <button class="btn btn-primary">Save to Trip</button>
+              </div>
+              <div class="card">
+                <div class="card-head"><b>About the Destination</b><span class="free">Free entry</span></div>
+                <p class="blurb">Recognized as one of the cleanest inland bodies of water in Luzon and the Philippines, the 5-kilometer Balingasay River flows from the mountain waterfalls of Samang Norte.</p>
+              </div>
+            </div>
+          </div>
+          <div class="toast">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg>
+            Thanks! Your 2 photos are pending review.
+          </div>
+        </div>
+      </div>
+      <figcaption>
+        <span class="step">3</span>
+        <span class="cap"><b>Submitted — visible only to you</b><span>The hero still shows the map. The pill says “pending review” until an admin approves, then the photo appears after a refresh.</span></span>
+      </figcaption>
+      <button type="button" class="reset" data-go="1">↺ Start again</button>
+    </figure>
+  </div>
+
+  <div class="flow">
+    <span class="chip"><b>1</b> Tap Add photos</span><span class="arrow">→</span>
+    <span class="chip"><b>2</b> Choose up to 3</span><span class="arrow">→</span>
+    <span class="chip"><b>3</b> Submit</span><span class="arrow">→</span>
+    <span class="chip"><b>4</b> Admin reviews</span><span class="arrow">→</span>
+    <span class="chip"><b>5</b> Goes live</span>
+  </div>
+
+  <p class="foot">
+    Signed out? Tapping <b>Add photos</b> asks the traveller to sign in first, then returns to the picker.
+    Only places with <b>zero photos</b> show the button in this version.
+  </p>
+</div>
+
+<script>
+  const tabs = [...document.querySelectorAll('.tabs button')];
+  const screens = [...document.querySelectorAll('.stage figure')];
+  function show(n){
+    const id = String(n);
+    screens.forEach(f => f.classList.toggle('on', f.dataset.screen === id));
+    tabs.forEach(t => t.setAttribute('aria-selected', String(t.dataset.state === id)));
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+  tabs.forEach(t => t.addEventListener('click', () => show(t.dataset.state)));
+  document.querySelectorAll('[data-go]').forEach(el => {
+    el.addEventListener('click', e => { e.preventDefault(); show(el.dataset.go); });
+  });
+</script>
+</body>
+</html>

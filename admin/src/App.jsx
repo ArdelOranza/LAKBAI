@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { api, clearToken, getToken, onUnauthorized, setToken } from './api.js';
 import { MAX_PHOTOS, validatePhotoUrls, PhotoFields } from './PhotoFields.jsx';
 import Festivals from './Festivals.jsx';
+import PhotoReviews from './PhotoReviews.jsx';
 
 const EMPTY = { name: '', town: '', district: '1', categories: 'Beach, Nature', blurb: '', lng: '', lat: '', photos: [] };
 
@@ -170,6 +171,7 @@ export default function App() {
   const [noteError, setNoteError] = useState('');
   const [notice, setNotice] = useState('');
   const [pendingCount, setPendingCount] = useState(0);
+  const [photoCount, setPhotoCount] = useState(0);
 
   // Active selection refs and monotonic request IDs to guard against async races.
   const selectedSpotKeyRef = useRef(null);
@@ -218,6 +220,7 @@ export default function App() {
     setSubs([]);
     setSubsLoaded(false);
     setPendingCount(0);
+    setPhotoCount(0);
     selectedSpotKeyRef.current = null;
     selectedPlaceIdRef.current = null;
     selectedSubIdRef.current = null;
@@ -275,6 +278,7 @@ export default function App() {
         }
       }
       await loadPendingCount();
+      await loadPhotoCount();
       return true;
     } catch (e) {
       if (e?.status === 401) {
@@ -292,6 +296,16 @@ export default function App() {
     try {
       const { submissions } = await api.listSubmissions('pending');
       setPendingCount((submissions || []).length);
+    } catch (e) {
+      if (e?.status === 401) resetAuthAndData(e.message || 'Unauthorized. Please sign in again.');
+    }
+  }
+
+  /** The badge on the Photo reviews tab. */
+  async function loadPhotoCount(){
+    try {
+      const { submissions } = await api.listPhotoReviews('pending');
+      setPhotoCount((submissions || []).length);
     } catch (e) {
       if (e?.status === 401) resetAuthAndData(e.message || 'Unauthorized. Please sign in again.');
     }
@@ -377,6 +391,12 @@ export default function App() {
 
   function showFestivals(){
     setMode('festivals');
+    setErr('');
+    setNotice('');
+  }
+
+  function showPhotos(){
+    setMode('photos');
     setErr('');
     setNotice('');
   }
@@ -729,6 +749,8 @@ export default function App() {
               <span className="stat">Pending <b>{pendingCount}</b></span>
               <span className="stat">{STATUS_LABEL[subStatus]} listed <b>{subs.length}</b></span>
             </>
+          ) : mode === 'photos' ? (
+            <span className="stat">Traveller photos waiting <b>{photoCount}</b></span>
           ) : mode === 'festivals' ? (
             <span className="stat">Festivals <b>add · edit · photos</b></span>
           ) : (
@@ -762,6 +784,7 @@ export default function App() {
           <button className={mode === 'spots' ? 'on' : ''} onClick={showSpots} data-testid="tab-spots">Tourist spots</button>
           <button className={mode === 'restos' ? 'on' : ''} onClick={showRestos} data-testid="tab-restos">Restaurants</button>
           <button className={mode === 'subs' ? 'on' : ''} onClick={showSubs} data-testid="tab-subs">Submissions{pendingCount ? ` (${pendingCount})` : ''}</button>
+          <button className={mode === 'photos' ? 'on' : ''} onClick={showPhotos} data-testid="tab-photos">Photo reviews{photoCount ? ` (${photoCount})` : ''}</button>
           <button className={mode === 'festivals' ? 'on' : ''} onClick={showFestivals} data-testid="tab-festivals">Festivals</button>
         </div>
         {(mode === 'spots' || mode === 'restos') && (
@@ -801,12 +824,14 @@ export default function App() {
           )
         )}
         {mode === 'spots' && <button className="btn" onClick={createNew} data-testid="create">New site</button>}
-        {mode !== 'festivals' && (
+        {(mode === 'spots' || mode === 'restos' || mode === 'subs') && (
           <button className="btn secondary" onClick={mode === 'spots' ? load : mode === 'restos' ? loadPlaces : () => loadSubs()} data-testid="refresh">Refresh</button>
         )}
       </div>
 
       {mode === 'festivals' && <Festivals/>}
+
+      {mode === 'photos' && <PhotoReviews onCount={setPhotoCount}/>}
 
       {mode === 'subs' && (
         <div className="workspace">

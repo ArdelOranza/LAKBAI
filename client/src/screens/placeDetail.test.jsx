@@ -10,6 +10,9 @@ vi.mock('../store.js', () => ({
   listFavorites: vi.fn(async () => ({ data: [] })),
   listPlaceReviews: vi.fn(async () => []),
   postReview: vi.fn(async () => ({})),
+  uploadPlacePhoto: vi.fn(async () => ({ path: 'u1/p.jpg' })),
+  submitPlacePhotos: vi.fn(async () => ({ data: { id: 'ps1' } })),
+  listMyPlacePhotos: vi.fn(async () => null),
 }));
 vi.mock('../AuthContext.jsx', () => ({
   useAuth: () => ({ user: { id: 'u1' } }),

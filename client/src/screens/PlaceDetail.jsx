@@ -1,9 +1,12 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft, Share2, Heart, Camera, MapPin, Star, Navigation, CirclePlus, CircleCheck,
-  Clock, Waves, UtensilsCrossed, Music, Mountain, Landmark, User,
+  Clock, Waves, UtensilsCrossed, Music, Mountain, Landmark, User, ImagePlus, X, ShieldCheck,
 } from 'lucide-react';
-import { saveFavorite, removeFavorite, listFavorites, listPlaceReviews, postReview } from '../store.js';
+import {
+  saveFavorite, removeFavorite, listFavorites, listPlaceReviews, postReview,
+  uploadPlacePhoto, submitPlacePhotos, listMyPlacePhotos,
+} from '../store.js';
 import { fetchCatalogue } from '../catalogue.js';
 import { placeImage, mapboxToken } from '../staticMap.js';
 import { useAuth } from '../AuthContext.jsx';
@@ -13,6 +16,7 @@ import { haversineKm, formatDistance } from '../geo.js';
 import { PhotoPlaceholder } from '../ui.jsx';
 import { safeExternalUrl } from '../extLinks.js';
 import { shareUrl } from '../siteLinks.js';
+import { canAddPhotos, photoError as validatePhotoFile, MAX_PHOTOS, pendingText } from '../placePhotos.js';
 
 const CAT_ICON = [
   [/beach|coast|island|sea|shore/i, Waves],
@@ -69,10 +73,21 @@ export default function PlaceDetail({ place, coords, hasFix = true, user, pop, s
   const [reviewScore, setReviewScore] = useState(5);
   const [reviewText, setReviewText] = useState('');
   const [submittingReview, setSubmittingReview] = useState(false);
+  // Photos a traveller adds to a place that has none. The files upload to the
+  // private bucket first; only an admin approval makes them public.
+  const [photoSheetOpen, setPhotoSheetOpen] = useState(false);
+  const [pickedPhotos, setPickedPhotos] = useState([]);
+  const [photoBusy, setPhotoBusy] = useState(false);
+  const [photoError, setPhotoError] = useState('');
+  const [pendingPhotos, setPendingPhotos] = useState(null);
+  const photoInputRef = useRef(null);
+  const previewUrlsRef = useRef([]);
   const km = hasFix && Number.isFinite(coords?.lng) && Number.isFinite(coords?.lat)
     ? haversineKm(coords.lng, coords.lat, p.lng, p.lat)
     : null;
   const photos = (p.photos && p.photos.length) ? p.photos : (p.photo ? [p.photo] : null);
+  const addPhotosAvailable = canAddPhotos(p);
+  const photosPending = Boolean(pendingPhotos && pendingPhotos.status === 'pending');
   // Scraped visitor reviews travel with a place from the dataset. They are not
   // ours and not the traveller's, so they render in their own labelled section.
   const visitorReviews = Array.isArray(p.visitorReviews) ? p.visitorReviews : [];
@@ -123,6 +138,24 @@ export default function PlaceDetail({ place, coords, hasFix = true, user, pop, s
       .catch(() => {});
     return () => { alive = false; };
   }, [p.id, p.name, u?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // The pending pill survives a reload: ask for this traveller's latest
+  // submission on this place, but never block the detail screen on it.
+  useEffect(() => {
+    let alive = true;
+    setPendingPhotos(null);
+    if (!u || !place?.id) return undefined;
+    listMyPlacePhotos(u, place.id)
+      .then(sub => { if (alive && sub && sub.status === 'pending') setPendingPhotos(sub); })
+      .catch(() => {});
+    return () => { alive = false; };
+  }, [u?.id, place?.id]);
+
+  // Object URLs for the picker previews live as long as the screen does.
+  useEffect(() => () => {
+    previewUrlsRef.current.forEach(url => { try { URL.revokeObjectURL(url); } catch { /* already gone */ } });
+    previewUrlsRef.current = [];
+  }, []);
 
   const reviewCount = typeof p.reviews === 'number' ? p.reviews : reviews.length;
   const guestRating = reviews.length
@@ -215,6 +248,88 @@ export default function PlaceDetail({ place, coords, hasFix = true, user, pop, s
     } catch { /* user cancelled the share sheet */ }
   }
 
+  function openPhotoSheet(){
+    if (!u) { showToast('Sign in to add photos', 'error'); return; }
+    setPhotoError('');
+    setPhotoSheetOpen(true);
+  }
+
+  function closePhotoSheet(){
+    if (photoBusy) return;
+    setPhotoError('');
+    setPhotoSheetOpen(false);
+  }
+
+  function pickPhotos(e){
+    const files = Array.from((e.target && e.target.files) || []);
+    if (!files.length) return;
+    const room = MAX_PHOTOS - pickedPhotos.length;
+    if (room <= 0) {
+      setPhotoError(`You can add up to ${MAX_PHOTOS} photos.`);
+      e.target.value = '';
+      return;
+    }
+    const next = [];
+    let problem = '';
+    for (const file of files.slice(0, room)){
+      const err = validatePhotoFile(file);
+      if (err) { problem = err; continue; }
+      const url = typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function'
+        ? URL.createObjectURL(file)
+        : null;
+      if (url) previewUrlsRef.current.push(url);
+      next.push({ file, url });
+    }
+    if (files.length > room) problem = `You can add up to ${MAX_PHOTOS} photos.`;
+    setPhotoError(problem);
+    if (next.length) setPickedPhotos(prev => [...prev, ...next]);
+    e.target.value = '';
+  }
+
+  function removePicked(index){
+    setPickedPhotos(prev => {
+      const item = prev[index];
+      if (item && item.url){
+        try { URL.revokeObjectURL(item.url); } catch { /* already gone */ }
+        previewUrlsRef.current = previewUrlsRef.current.filter(url => url !== item.url);
+      }
+      return prev.filter((_, i) => i !== index);
+    });
+    setPhotoError('');
+  }
+
+  async function sendPhotos(){
+    if (photoBusy) return;
+    if (!u) { showToast('Sign in to add photos', 'error'); return; }
+    if (!pickedPhotos.length) { setPhotoError('Choose at least one photo first.'); return; }
+    setPhotoBusy(true);
+    setPhotoError('');
+    try {
+      const paths = [];
+      for (const item of pickedPhotos){
+        const key = globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.round(Math.random() * 1e9)}`;
+        const up = await uploadPlacePhoto(u, key, item.file);
+        if (up?.error){
+          setPhotoError(typeof up.error === 'string' ? up.error : 'Photo could not be uploaded. Try again.');
+          return;
+        }
+        paths.push(up.path);
+      }
+      const res = await submitPlacePhotos(u, p, paths);
+      if (res?.error){ setPhotoError(res.error); return; }
+      previewUrlsRef.current.forEach(url => { try { URL.revokeObjectURL(url); } catch { /* already gone */ } });
+      previewUrlsRef.current = [];
+      setPickedPhotos([]);
+      setPendingPhotos({ id: res.data?.id, status: 'pending', paths });
+      setPhotoSheetOpen(false);
+      showToast(`Thanks! Your ${paths.length} ${paths.length === 1 ? 'photo' : 'photos'} are pending review.`);
+    } catch (err) {
+      setPhotoError(err && err.message ? err.message : 'Could not send your photos. Try again.');
+    } finally {
+      setPhotoBusy(false);
+    }
+  }
+
   return (
     <div style={{ flex:1, overflowY:'auto', background:'#fff' }}>
       <div style={{ position:'relative', height:250 }}>
@@ -242,6 +357,26 @@ export default function PlaceDetail({ place, coords, hasFix = true, user, pop, s
         {photos && (
           <span data-testid="photo-count" style={{ position:'absolute', left:14, bottom:14, display:'inline-flex', alignItems:'center', gap:5, background:'rgba(10,37,64,.62)', color:'#fff', borderRadius:8, padding:'4px 9px', fontSize:10.5, fontWeight:600 }}>
             <Camera size={11}/> {photos.length} {photos.length === 1 ? 'Photo' : 'Photos'}
+          </span>
+        )}
+
+        {addPhotosAvailable && !photosPending && (
+          <button
+            type="button"
+            data-testid="add-photos-btn"
+            onClick={openPhotoSheet}
+            style={{ position:'absolute', right:14, bottom:34, display:'inline-flex', alignItems:'center', gap:6, background:'#fff', color:'var(--primary)', border:'none', borderRadius:999, padding:'9px 13px 9px 11px', fontSize:12.5, fontWeight:700, cursor:'pointer', boxShadow:'0 8px 22px -6px rgba(10,37,64,.45)' }}
+          >
+            <ImagePlus size={15}/> Add photos
+          </button>
+        )}
+
+        {photosPending && (
+          <span
+            data-testid="photos-pending"
+            style={{ position:'absolute', right:14, bottom:34, display:'inline-flex', alignItems:'center', gap:6, background:'rgba(255,255,255,.96)', color:'#8A5A00', borderRadius:999, padding:'8px 12px', fontSize:11.5, fontWeight:700, boxShadow:'0 8px 22px -8px rgba(10,37,64,.4)' }}
+          >
+            <Clock size={13}/> {pendingText(pendingPhotos.paths.length)}
           </span>
         )}
 
@@ -523,6 +658,104 @@ export default function PlaceDetail({ place, coords, hasFix = true, user, pop, s
           </section>
         )}
       </div>
+
+      {photoSheetOpen && (
+        <div
+          data-testid="add-photos-sheet"
+          className="photo-sheet-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Add photos"
+          onClick={closePhotoSheet}
+        >
+          <div className="photo-sheet" onClick={e => e.stopPropagation()}>
+            <div className="photo-sheet-head">
+              <div className="photo-sheet-grab"/>
+              <div className="photo-sheet-title">
+                <div style={{ minWidth:0 }}>
+                  <h2>Add photos</h2>
+                  <p className="photo-sheet-place">{p.name}</p>
+                </div>
+                <div style={{ display:'flex', alignItems:'center', gap:6, flex:'0 0 auto' }}>
+                  <span style={{ fontSize:11, fontWeight:700, color:'var(--muted-ink)' }}>{pickedPhotos.length} / {MAX_PHOTOS}</span>
+                  <button type="button" className="photo-sheet-close" onClick={closePhotoSheet} aria-label="Close">
+                    <X size={16}/>
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <div className="photo-sheet-body">
+              <div className="photo-slots">
+                {pickedPhotos.map((item, i) => (
+                  <div key={(item.url || 'selected') + i} className="photo-slot">
+                    {item.url && <img src={item.url} alt={`Selected photo ${i + 1}`}/>}
+                    <button
+                      type="button"
+                      className="photo-slot-x"
+                      data-testid={`remove-photo-${i}`}
+                      onClick={() => removePicked(i)}
+                      aria-label={`Remove photo ${i + 1}`}
+                    >
+                      <X size={13}/>
+                    </button>
+                  </div>
+                ))}
+                {pickedPhotos.length < MAX_PHOTOS && (
+                  <button
+                    type="button"
+                    className="photo-slot is-add"
+                    data-testid="add-more-photos"
+                    onClick={() => photoInputRef.current?.click()}
+                  >
+                    <ImagePlus size={20}/>
+                    <span>Add photo</span>
+                  </button>
+                )}
+                {Array.from({ length: Math.max(0, MAX_PHOTOS - pickedPhotos.length - 1) }).map((_, i) => (
+                  <div key={'empty-' + i} className="photo-slot is-empty" aria-hidden="true"/>
+                ))}
+              </div>
+
+              <p className="photo-sheet-helper">Up to {MAX_PHOTOS} photos · JPEG, PNG or WebP · 5 MB each</p>
+
+              <div className="photo-sheet-notice">
+                <ShieldCheck size={16} style={{ flex:'0 0 16px', color:'var(--primary)', marginTop:1 }}/>
+                <p>
+                  <b>Photos are reviewed before they appear.</b> An admin checks them first, so the place stays trustworthy.
+                </p>
+              </div>
+
+              {photoError && (
+                <p data-testid="photo-error" role="alert" className="photo-sheet-error">{photoError}</p>
+              )}
+            </div>
+
+            <input
+              ref={photoInputRef}
+              data-testid="place-photo-input"
+              type="file"
+              accept="image/jpeg,image/png,image/webp"
+              multiple
+              onChange={pickPhotos}
+              style={{ display:'none' }}
+            />
+
+            <div className="photo-sheet-foot">
+              <button
+                type="button"
+                data-testid="submit-photos"
+                onClick={sendPhotos}
+                disabled={photoBusy || !pickedPhotos.length}
+                className="photo-sheet-submit"
+              >
+                {photoBusy ? 'Sending...' : 'Submit for review'}
+              </button>
+              <p className="photo-sheet-fine">By submitting, you confirm these are photos you took.</p>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

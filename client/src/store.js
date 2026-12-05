@@ -1,6 +1,8 @@
 import { supabase } from './supabaseClient.js';
 import { peekOutbox, removeById, removeQueuedFavDelete, queueReview, queueFavDelete, stripForInsert } from './outbox.js';
 import { submissionRow } from './placeSubmission.js';
+import { photoStoragePath } from './placePhotos.js';
+import { apiUrl } from './apiBase.js';
 
 function errorMessage(err){
   if (typeof err === 'string') return err;
@@ -310,4 +312,70 @@ export async function uploadSubmissionPhoto(user, key, file){
   const path = `${user.id}/${String(key).replace(/[^a-zA-Z0-9._-]/g, '')}.jpg`;
   const { error } = await supabase.storage.from('place-submissions').upload(path, file, { upsert: true, contentType: file?.type || 'image/jpeg' });
   return error ? { error: errorMessage(error) } : { path };
+}
+
+/**
+ * A photo for an existing place, in the same private bucket and under the same
+ * traveller folder as a place submission. The extension follows the real file
+ * type so a PNG is not served as a JPEG.
+ */
+export async function uploadPlacePhoto(user, key, file){
+  if (!supabase || !user) return { error: 'login required' };
+  const path = photoStoragePath(user.id, key, file?.type);
+  const { error } = await supabase.storage.from('place-submissions').upload(path, file, {
+    upsert: true,
+    contentType: file?.type || 'image/jpeg',
+  });
+  return error ? { error: errorMessage(error) } : { path };
+}
+
+/** The API verifies this token against Supabase; the client never names itself. */
+async function sessionToken(){
+  if (!supabase) return '';
+  try {
+    const { data } = await supabase.auth.getSession();
+    return data?.session?.access_token || '';
+  } catch { return ''; }
+}
+
+/**
+ * Send the uploaded paths to the moderation queue. The row stays pending until
+ * an admin approves it, so nothing is public yet.
+ */
+export async function submitPlacePhotos(user, place, paths){
+  if (!supabase || !user) return { error: 'login required' };
+  const token = await sessionToken();
+  if (!token) return { error: 'Please sign in again to send photos.' };
+  try {
+    const r = await fetch(apiUrl('/api/place-photos'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
+      body: JSON.stringify({
+        placeId: place?.id,
+        placeName: place?.name,
+        town: place?.town,
+        paths: Array.isArray(paths) ? paths : [],
+      }),
+    });
+    const body = await r.json().catch(() => ({}));
+    if (!r.ok) return { error: body.error || 'Could not send photos (' + r.status + ').' };
+    return { data: body.submission };
+  } catch {
+    return { error: 'Could not reach the server. Try again when you are online.' };
+  }
+}
+
+/** The traveller's latest photo submission for this place, or null. */
+export async function listMyPlacePhotos(user, placeId){
+  if (!supabase || !user || !placeId) return null;
+  const token = await sessionToken();
+  if (!token) return null;
+  try {
+    const r = await fetch(apiUrl('/api/place-photos/mine?placeId=' + encodeURIComponent(placeId)), {
+      headers: { Authorization: 'Bearer ' + token },
+    });
+    if (!r.ok) return null;
+    const body = await r.json().catch(() => ({}));
+    return body.submission || null;
+  } catch { return null; }
 }

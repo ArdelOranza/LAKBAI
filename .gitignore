@@ -8,6 +8,7 @@ graphify-out/
 # Admin runtime edits (persisted spots/photos) — not source
 server/data/admin-spots.json
 server/data/admin-photos.json
+server/data/place-photo-submissions.json
 # Supabase CLI scratch files
 supabase/.temp/
 # Android (Capacitor) — generated assets, build output, signing material

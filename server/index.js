@@ -129,6 +129,8 @@ const { haversineKm, parseProximity } = require('./location.js');
 const adminStore = require('./adminSpots.js');
 const adminPhotos = require('./adminPhotos.js');
 const adminFestivals = require('./adminFestivals.js');
+const placePhotoQueue = require('./placePhotoQueue.js');
+const travellerAuth = require('./travellerAuth.js');
 const AI_TTL_MS = Number(process.env.AI_TTL_MS) || 15 * 60000;
 // LAKBAI_AI=off -> answer straight from the dataset with no model call at all.
 const USE_AI = String(process.env.LAKBAI_AI || '').toLowerCase() !== 'off';
@@ -716,6 +718,54 @@ app.post('/api/admin/submissions/:id/reject', adminStore.requireAdmin, async (re
 app.get('/api/admin/submissions/:id/photo', adminStore.requireAdmin, async (req, res) => {
   try { res.json({ url: await community.photoUrl(String(req.params.id)) }); }
   catch (e) { res.status(e.status || 500).json({ error: e.message }); }
+});
+
+// --- traveller photos for places that have none: signed-in travellers upload
+// into their own private Storage folder, the API records a pending row, and an
+// admin approves it here. No new Postgres table (see placePhotoQueue.js).
+app.post('/api/place-photos', travellerAuth.requireTraveller, async (req, res) => {
+  try {
+    const body = req.body || {};
+    const submission = await placePhotoQueue.submit({
+      placeId: body.placeId,
+      placeName: body.placeName,
+      town: body.town,
+      paths: body.paths,
+      userId: req.user.id,
+    });
+    res.status(201).json({ submission });
+  } catch (e) { res.status(e.status || 500).json({ error: e.message }); }
+});
+app.get('/api/place-photos/mine', travellerAuth.requireTraveller, async (req, res) => {
+  try {
+    const placeId = String(req.query.placeId || '').trim();
+    if (!placeId) return res.status(400).json({ error: 'placeId is required' });
+    res.json({ submission: await placePhotoQueue.mine(req.user.id, placeId) });
+  } catch (e) { res.status(e.status || 500).json({ error: e.message }); }
+});
+app.get('/api/admin/place-photos', adminStore.requireAdmin, async (req, res) => {
+  try {
+    const status = ['pending', 'approved', 'rejected'].includes(req.query.status) ? req.query.status : 'pending';
+    res.json({ submissions: await placePhotoQueue.listQueue(status) });
+  } catch (e) { res.status(e.status || 500).json({ error: e.message }); }
+});
+app.post('/api/admin/place-photos/:id/approve', adminStore.requireAdmin, async (req, res) => {
+  try {
+    const submission = await placePhotoQueue.approve(String(req.params.id));
+    clearCache();
+    res.json({ submission });
+  } catch (e) { res.status(e.status || 500).json({ error: e.message }); }
+});
+app.post('/api/admin/place-photos/:id/reject', adminStore.requireAdmin, async (req, res) => {
+  try {
+    res.json({ submission: await placePhotoQueue.reject(String(req.params.id), (req.body || {}).note) });
+  } catch (e) { res.status(e.status || 500).json({ error: e.message }); }
+});
+app.get('/api/admin/place-photos/:id/photo', adminStore.requireAdmin, async (req, res) => {
+  try {
+    const index = Number(req.query.i);
+    res.json({ url: await placePhotoQueue.photoUrl(String(req.params.id), Number.isInteger(index) && index >= 0 ? index : 0) });
+  } catch (e) { res.status(e.status || 500).json({ error: e.message }); }
 });
 const { getWeather } = require('./weather.js');
 const weatherCache = createCache(200);

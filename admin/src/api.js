@@ -141,4 +141,10 @@ export const api = {
   approveSubmission: (id) => req(`/api/admin/submissions/${encodeURIComponent(id)}/approve`, { method: 'POST' }),
   rejectSubmission: (id, note) => req(`/api/admin/submissions/${encodeURIComponent(id)}/reject`, { method: 'POST', body: JSON.stringify({ note }) }),
   submissionPhoto: (id) => req(`/api/admin/submissions/${encodeURIComponent(id)}/photo`),
+  // Traveller photos added to a place that had none. Previews are signed, so a
+  // pending photo stays private until it is approved here.
+  listPhotoReviews: (status = 'pending') => req('/api/admin/place-photos?status=' + encodeURIComponent(status)),
+  approvePhotoReview: (id) => req(`/api/admin/place-photos/${encodeURIComponent(id)}/approve`, { method: 'POST' }),
+  rejectPhotoReview: (id, note) => req(`/api/admin/place-photos/${encodeURIComponent(id)}/reject`, { method: 'POST', body: JSON.stringify({ note }) }),
+  photoReviewPhoto: (id, index = 0) => req(`/api/admin/place-photos/${encodeURIComponent(id)}/photo?i=${encodeURIComponent(index)}`),
 };
