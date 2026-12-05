@@ -34,7 +34,20 @@ export async function savePrefs(user, tags){
     return { error: e && e.message ? String(e.message) : String(e || 'Could not save preferences') };
   }
 }
+function readLocalProfile(user){
+  if (!user?.id) return {};
+  try {
+    const parsed = JSON.parse(localStorage.getItem(`lakbai.profile:${user.id}`) || '{}');
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch { return {}; }
+}
+
 export async function loadPrefs(user){
+  const local = readLocalProfile(user);
+  const meta = (user && user.user_metadata && typeof user.user_metadata === 'object') ? user.user_metadata : {};
+  const fallbackName = local.display_name ?? meta.display_name ?? null;
+  const fallbackPhone = local.phone ?? meta.phone ?? null;
+  const fallbackAvatar = local.avatar_url ?? meta.avatar_url ?? null;
   if (supabase && user){
     try {
       const { data, error } = await supabase.from('profiles').select('preferences,display_name,phone').eq('id', user.id).maybeSingle();
@@ -42,9 +55,14 @@ export async function loadPrefs(user){
         // A profile row is authoritative; even an empty preferences array
         // (cleared remotely) must overwrite the local copy.
         writeLocalPrefs(data.preferences || [], user);
-        return data;
+        return {
+          ...data,
+          display_name: data.display_name ?? fallbackName,
+          phone: data.phone ?? fallbackPhone,
+          avatar_url: fallbackAvatar,
+        };
       }
     } catch { /* transient network failure: fall back to local prefs */ }
   }
-  return { preferences: readLocalPrefs(user), display_name: null, phone: null };
+  return { preferences: readLocalPrefs(user), display_name: fallbackName, phone: fallbackPhone, avatar_url: fallbackAvatar };
 }

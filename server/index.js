@@ -684,6 +684,17 @@ app.put('/api/admin/places/:id/photos', adminStore.requireAdmin, async (req, res
     res.json({ place });
   } catch (e) { res.status(e.status || 500).json({ error: e.message }); }
 });
+app.delete('/api/admin/places/:id', adminStore.requireAdmin, async (req, res) => {
+  try {
+    const id = String(req.params.id);
+    await adminPhotos.ready();
+    const exists = allEntries().some(e => e.id === id);
+    if (!exists) return res.status(404).json({ error: 'Place not found: ' + id });
+    const result = await adminPhotos.deletePlace(id);
+    clearCache();
+    res.json(result);
+  } catch (e) { res.status(e.status || 500).json({ error: e.message }); }
+});
 app.post('/api/admin/photos/find', adminStore.requireAdmin, async (req, res) => {
   try {
     const { name = '', town = '', lng, lat } = req.body || {};

@@ -263,6 +263,10 @@ export default function MapTab({ coords, push, showToast, user, setTab, openDire
       moveTo([FALLBACK_CENTER.lng, FALLBACK_CENTER.lat], ALL_ZOOM);
       return;
     }
+    if (!hasFix) {
+      requestFix?.();
+      showToast(`Turn on location to filter within ${km} km`);
+    }
     const target = hasFix ? [coords.lng, coords.lat] : viewRef.current.center;
     moveTo(target, RADIUS_ZOOM[km]);
   }

@@ -258,10 +258,39 @@ export async function deleteReview(user, id){
   const { error } = await supabase.from('reviews').delete().eq('id', id).eq('user_id', user.id);
   return error ? { error: errorMessage(error) } : {};
 }
-export async function saveProfile(user, { display_name, phone }){
-  if (!supabase || !user) return { error: 'login required' };
-  const { error } = await supabase.from('profiles').upsert({ id: user.id, display_name, phone });
-  return error ? { error: errorMessage(error) } : {};
+export async function saveProfile(user, { display_name, phone, avatar_url }){
+  if (!user) return { error: 'login required' };
+  const cleanName = display_name ? String(display_name).trim() : null;
+  const cleanPhone = phone ? String(phone).trim() : null;
+  const hasAvatar = avatar_url !== undefined;
+  const cleanAvatar = hasAvatar ? (avatar_url ? String(avatar_url) : null) : undefined;
+  try {
+    const key = `lakbai.profile:${user.id}`;
+    const prev = JSON.parse(localStorage.getItem(key) || '{}') || {};
+    const next = {
+      ...prev,
+      display_name: cleanName,
+      phone: cleanPhone,
+      ...(hasAvatar ? { avatar_url: cleanAvatar } : {}),
+    };
+    localStorage.setItem(key, JSON.stringify(next));
+  } catch { /* storage blocked */ }
+  if (!supabase) return {};
+  let dbErr = null;
+  try {
+    const { error } = await supabase.from('profiles').upsert({ id: user.id, display_name: cleanName, phone: cleanPhone });
+    if (error) dbErr = error;
+  } catch (e) { dbErr = e; }
+  let metaErr = null;
+  try {
+    const data = { display_name: cleanName, phone: cleanPhone, ...(hasAvatar ? { avatar_url: cleanAvatar } : {}) };
+    if (typeof supabase.auth?.updateUser === 'function') {
+      const { error } = await supabase.auth.updateUser({ data });
+      if (error) metaErr = error;
+    }
+  } catch (e) { metaErr = e; }
+  if (dbErr && metaErr) return { error: errorMessage(dbErr) };
+  return {};
 }
 
 /**

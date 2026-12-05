@@ -21,11 +21,12 @@ export default function Profile({ push, setTab, user, signOut }){
   const [reviews, setReviews] = useState([]);
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
+  const [avatar, setAvatar] = useState('');
   useEffect(() => {
     let alive = true;
     listPlans(u).then(r => { if (alive) setPlans(r?.data || []); }).catch(() => {});
     listMyReviews(u).then(r => { if (alive) setReviews(r || []); }).catch(() => {});
-    loadPrefs(u).then(p => { if (alive) { setName(p?.display_name || ''); setPhone(p?.phone || ''); } }).catch(() => {});
+    loadPrefs(u).then(p => { if (alive) { setName(p?.display_name || ''); setPhone(p?.phone || ''); setAvatar(p?.avatar_url || ''); } }).catch(() => {});
     return () => { alive = false; };
   }, [u?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -35,9 +36,13 @@ export default function Profile({ push, setTab, user, signOut }){
     <main className="screen" style={{ flex:1, overflowY:'auto' }}>
       <div className="pane" style={{ paddingTop:28 }}>
         <div style={{ display:'flex', alignItems:'flex-start', gap:16 }}>
-          <div aria-hidden="true" style={{ width:86, height:86, minWidth:86, borderRadius:'50%', background:'var(--primary)', color:'#fff', display:'grid', placeItems:'center', fontSize:26, fontWeight:800, letterSpacing:.5 }}>
-            {initialsOf(name, email)}
-          </div>
+          {avatar ? (
+            <img src={avatar} alt={displayName} style={{ width:86, height:86, minWidth:86, borderRadius:'50%', objectFit:'cover', display:'block', border:'2px solid #E2E8F0' }}/>
+          ) : (
+            <div aria-hidden="true" style={{ width:86, height:86, minWidth:86, borderRadius:'50%', background:'var(--primary)', color:'#fff', display:'grid', placeItems:'center', fontSize:26, fontWeight:800, letterSpacing:.5 }}>
+              {initialsOf(name, email)}
+            </div>
+          )}
           <div style={{ flex:1, minWidth:0, paddingTop:4 }}>
             <div style={{ display:'flex', alignItems:'center', gap:8 }}>
               <h2 style={{ margin:0, fontSize:19, letterSpacing:'-.01em', fontWeight:650, overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap' }}>{displayName}</h2>
@@ -86,7 +91,7 @@ export default function Profile({ push, setTab, user, signOut }){
             <a className="menu-row" data-testid="menu-android" href="/LakbAI.apk" download="LakbAI.apk" style={{ textDecoration:'none' }}>
               <span className="mi"><Download size={18}/></span>
               Get the Android app
-              <span style={{ marginLeft:'auto', fontSize:11.5, fontWeight:600, color:'#64748B', letterSpacing:0 }}>v1.3.1</span>
+              <span style={{ marginLeft:'auto', fontSize:11.5, fontWeight:600, color:'#64748B', letterSpacing:0 }}>v1.4.1</span>
             </a>
           )}
         </div>

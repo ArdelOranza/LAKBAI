@@ -6,6 +6,7 @@ import { FALLBACK_CENTER } from '../App.jsx';
 import { haversineKm } from '../geo.js';
 import { telHref, awayLabel } from '../emergency.js';
 import { apiUrl } from '../apiBase.js';
+import { shareLink } from '../share.js';
 
 // Public national numbers plus the provincial disaster office. Nothing local is
 // guessed: nearby stations come from the live lookup.
@@ -62,14 +63,10 @@ export default function Emergency({ coords, pop, showToast, openDirections, requ
   async function shareLocation(){
     if (!hasFix) { showToast('Turn on location access to share your spot', 'error'); return; }
     const url = `https://www.google.com/maps?q=${coords.lat},${coords.lng}`;
-    try {
-      if (navigator.share) { await navigator.share({ title:'My location', text:'I need help here.', url }); return; }
-      await navigator.clipboard.writeText(url);
-      showToast('Location link copied');
-    } catch (err) {
-      if (err?.name === 'AbortError') return;
-      showToast('Could not share your location', 'error');
-    }
+    const res = await shareLink({ title:'My location', text:'I need help here.', url });
+    if (res.cancelled) return;
+    if (res.ok && res.method === 'copy') showToast('Location link copied');
+    else if (!res.ok) showToast('Could not share your location', 'error');
   }
 
   // Nearest first, time-critical on a safety screen. Null distances go last.
@@ -81,7 +78,7 @@ export default function Emergency({ coords, pop, showToast, openDirections, requ
   const police = withKm(data && data.police);
 
   return (
-    <main data-testid="emergency-page" style={{ flex:1, overflowY:'auto' }}>
+    <main data-testid="emergency-page" style={{ flex:1, overflowY:'auto', overflowX:'hidden', width:'100%' }}>
       <div className="pane" style={{ paddingTop:16, paddingBottom:36 }}>
         <button className="icon-btn" data-testid="back-btn" onClick={pop} aria-label="Back"><ArrowLeft size={18}/></button>
 

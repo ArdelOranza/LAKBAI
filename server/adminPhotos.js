@@ -26,14 +26,17 @@ function normalizeDoc(raw){
     const photos = Array.isArray(v && v.photos) ? v.photos.filter(isHttpUrl).map(String) : [];
     if (photos.length) places[id] = { photos };
   }
-  return { places };
+  const deleted = Array.isArray(raw && raw.deleted)
+    ? [...new Set(raw.deleted.map(x => String(x || '').trim()).filter(Boolean))]
+    : [];
+  return { places, deleted };
 }
 
 // Supabase in production, JSON file locally. See jsonStore.js.
 const store = createJsonStore({
   name: 'admin-photos',
   file: dataFile,
-  defaults: () => ({ places: {} }),
+  defaults: () => ({ places: {}, deleted: [] }),
   normalize: normalizeDoc,
 });
 
@@ -101,4 +104,26 @@ async function setPhotos(id, list){
   return { id: key, photos };
 }
 
-module.exports = { allPhotos, photosFor, setPhotos, cleanPhotos, ready, version, onChange, _file: dataFile };
+function deletedIds(){
+  const list = readDoc().deleted;
+  return new Set(Array.isArray(list) ? list : []);
+}
+
+async function deletePlace(id){
+  const key = String(id == null ? '' : id).trim();
+  if (!key) {
+    const e = new Error('place id is required');
+    e.status = 400;
+    throw e;
+  }
+  await ready();
+  const doc = readDoc();
+  if (!Array.isArray(doc.deleted)) doc.deleted = [];
+  if (!doc.deleted.includes(key)) doc.deleted.push(key);
+  delete doc.places[key];
+  await writeDoc(doc);
+  notifyChange({ type: 'deletePlace', id: key });
+  return { id: key, deleted: true };
+}
+
+module.exports = { allPhotos, photosFor, setPhotos, deletePlace, deletedIds, cleanPhotos, ready, version, onChange, _file: dataFile };

@@ -20,6 +20,7 @@ import { PhotoPlaceholder } from '../ui.jsx';
 import { placeImage, mapboxToken } from '../staticMap.js';
 import { attachCarouselDrag } from '../carousel.js';
 import Logo from '../logo.jsx';
+import { startVoiceInput } from '../voice.js';
 // import PangasinanMap from '../PangasinanMap.jsx'; // parked with the map header
 
 const QUICK = [
@@ -203,22 +204,14 @@ export default function Home({ coords, hasFix, push, showToast, setTab, user }){
   function mic(){
     // A second tap stops an active recognizer instead of spawning another.
     if (listening){ try { recogRef.current?.stop(); } catch { /* ignore */ } return; }
-    const SpeechCtor = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (!SpeechCtor) { showToast('Voice search not supported here', 'error'); return; }
-    const r = new SpeechCtor();
-    recogRef.current = r;
-    r.lang = 'en-PH';
-    r.onresult = e => {
-      setListening(false);
-      const transcript = e.results?.[0]?.[0]?.transcript;
-      if (!transcript) return;
-      setQuery(transcript); search(transcript);
-    };
-    r.onerror = () => { setListening(false); showToast('Microphone unavailable', 'error'); };
-    r.onend = () => setListening(false); // recognizer ended with no result: do not stick
-    setListening(true);
-    try { r.start(); }
-    catch { setListening(false); showToast('Microphone unavailable', 'error'); }
+    recogRef.current = startVoiceInput({
+      lang: 'en-PH',
+      unsupportedMsg: 'Voice search not supported here',
+      onStart: () => setListening(true),
+      onResult: transcript => { setQuery(transcript); search(transcript); },
+      onEnd: () => setListening(false),
+      onError: msg => showToast(msg, 'error'),
+    });
   }
   async function fav(p){
     const res = await saveFavorite(user, p);

@@ -146,7 +146,7 @@ export default function SpotPopup({ spot, coords, pop, push, showToast, user, se
       aria-label={spot.name}
       style={{
         transform:`translate(-50%, ${dragY}px)`,
-        transition: dragging ? 'none' : 'transform .22s ease',
+        transition: dragging ? 'none' : 'transform .28s cubic-bezier(.22,1,.36,1)',
       }}
     >
       <button

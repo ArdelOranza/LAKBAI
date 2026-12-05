@@ -23,6 +23,7 @@ import { PhotoPlaceholder } from '../ui.jsx';
 import AiStatusDot from '../AiStatusDot.jsx';
 import { checkAiStatus } from '../aiStatus.js';
 import Logo from '../logo.jsx';
+import { startVoiceInput } from '../voice.js';
 // import AiBackdrop from '../AiBackdrop.jsx'; // parked: the chat background stays plain
 
 // Short on purpose: say what the assistant is for, not everything it can do.
@@ -537,17 +538,14 @@ export default function ChatTab({ user, coords, hasFix = true, push, setTab, sho
   function mic(){
     // A second tap stops an active recognizer instead of spawning another.
     if (listening){ try { recogRef.current?.stop(); } catch { /* ignore */ } return; }
-    const S = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (!S) { showToast('Voice input is not supported in this browser', 'error'); return; }
-    const r = new S();
-    recogRef.current = r;
-    r.lang = 'en-PH';
-    r.onresult = e => { setListening(false); setInput(String(e.results[0][0].transcript || '').slice(0, MAX_MESSAGE)); inputRef.current?.focus(); };
-    r.onerror = () => { setListening(false); showToast('Microphone unavailable', 'error'); };
-    r.onend = () => setListening(false); // recognizer ended with no result, don't stick
-    setListening(true);
-    try { r.start(); }
-    catch { setListening(false); showToast('Microphone unavailable', 'error'); }
+    recogRef.current = startVoiceInput({
+      lang: 'en-PH',
+      unsupportedMsg: 'Voice input is not supported in this browser',
+      onStart: () => setListening(true),
+      onResult: text => { setInput(String(text || '').slice(0, MAX_MESSAGE)); inputRef.current?.focus(); },
+      onEnd: () => setListening(false),
+      onError: msg => showToast(msg, 'error'),
+    });
   }
 
   const lastAi = [...msgs].reverse().find(m => m.role === 'ai' && !m.loading && m.kind !== 'saved' && m.kind !== 'notice' && m.kind !== 'error');
@@ -592,36 +590,40 @@ export default function ChatTab({ user, coords, hasFix = true, push, setTab, sho
             <button type="button" className="menu-scrim" aria-label="Close menu" onClick={() => setMenu(false)}/>
             <div className="chat-menu" role="menu">
               <button type="button" role="menuitem" data-testid="chat-new" onClick={newChat}>
-                <MessageSquarePlus size={16}/> New chat
+                <span className="chat-menu-ico" aria-hidden="true"><MessageSquarePlus size={15}/></span>
+                <span>New chat</span>
               </button>
               {history.length > 0 && (
                 <>
-                  <div style={{ height:1, background:'#EDF1F7', margin:'4px 0' }} aria-hidden="true"/>
-                  <p style={{ fontSize:10.5, color:'var(--muted-ink)', margin:'2px 12px', textTransform:'uppercase', letterSpacing:.5 }}>
-                    Recent chats
-                  </p>
-                  {history.slice(0, 5).map(t => (
-                    <button
-                      key={t.id}
-                      type="button"
-                      role="menuitem"
-                      data-testid="chat-thread"
-                      title={t.title || 'Chat'}
-                      onClick={() => openThread(t)}
-                    >
-                      <History size={15}/>
-                      <span style={{ flex:1, minWidth:0, textAlign:'left', overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap' }}>
-                        {t.title || 'Chat'}
-                      </span>
-                    </button>
-                  ))}
+                  <div className="chat-menu-div" aria-hidden="true"/>
+                  <p className="chat-menu-sec">Recent chats</p>
+                  {history.slice(0, 5).map(t => {
+                    const active = Boolean(threadRef.current?.id && t.id === threadRef.current.id);
+                    return (
+                      <button
+                        key={t.id}
+                        type="button"
+                        role="menuitem"
+                        data-testid="chat-thread"
+                        className={active ? 'is-active' : ''}
+                        title={t.title || 'Chat'}
+                        onClick={() => openThread(t)}
+                      >
+                        <span className="chat-menu-ico" aria-hidden="true"><History size={14}/></span>
+                        <span className="chat-menu-label">{t.title || 'Chat'}</span>
+                      </button>
+                    );
+                  })}
                 </>
               )}
+              <div className="chat-menu-div" aria-hidden="true"/>
               <button type="button" role="menuitem" onClick={() => { setMenu(false); push({ name:'prefs-edit' }); }}>
-                <SlidersHorizontal size={16}/> Travel preferences
+                <span className="chat-menu-ico" aria-hidden="true"><SlidersHorizontal size={15}/></span>
+                <span>Travel preferences</span>
               </button>
               <button type="button" role="menuitem" onClick={() => { setMenu(false); setTab?.('saved'); }}>
-                <Bookmark size={16}/> Saved trips
+                <span className="chat-menu-ico" aria-hidden="true"><Bookmark size={15}/></span>
+                <span>Saved trips</span>
               </button>
             </div>
           </>

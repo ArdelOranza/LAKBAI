@@ -646,8 +646,10 @@ function byTown(entries){
 
 function allEntries(){
   // 1. Same name + same town is the same place; keep the richest row.
+  const deleted = adminPhotos.deletedIds();
   const byKey = new Map();
   for (const entry of readEntries()){
+    if (deleted.has(entry.id)) continue;
     const key = `${normalizedName(entry.name)}|${canonicalTown(entry.town)}`;
     const prev = byKey.get(key);
     if (!prev || richness(entry) > richness(prev)) byKey.set(key, entry);
