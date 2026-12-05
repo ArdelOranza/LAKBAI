@@ -6,6 +6,7 @@
   "type": "module",
   "scripts": {
     "sync": "cap sync android",
+    "preapk": "npm run sync",
     "open": "cap open android",
     "apk": "node --input-type=module -e \"import { execFileSync } from 'node:child_process'; const isWin = process.platform === 'win32'; execFileSync(isWin ? 'gradlew.bat' : './gradlew', ['assembleDebug'], { cwd: 'android', stdio: 'inherit', shell: isWin });\""
   },

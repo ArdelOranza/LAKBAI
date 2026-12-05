@@ -95,9 +95,9 @@ Bump both `versionCode` / `versionName` in
 
 | | |
 |---|---|
-| Version | 1.3.0 (versionCode 5) |
-| Size | 5,023,594 bytes |
-| SHA-256 | `8883C1C52D3FEE1D21726B34A66009852566C5525E3E4EC73778876542CB7766` |
+| Version | 1.3.1 (versionCode 6) |
+| Size | 5,026,554 bytes |
+| SHA-256 | `838B66BFC3E66551E7D24E84D01C8B205EDB79F189C25119D2D2676ED5716B2E` |
 | Signer | `CN=LakbAI, O=LakbAI, L=Lingayen, ST=Pangasinan, C=PH` |
 
 The same file is served at `client/public/LakbAI.apk` and downloaded from the

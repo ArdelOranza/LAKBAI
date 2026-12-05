@@ -22,8 +22,11 @@ still have to be switched on before the button can leave the app.
 1. **Authentication → Providers → Google** → enable it.
 2. Paste the Client ID and Client secret, save.
 3. **Authentication → URL Configuration**
-   - Site URL: `http://localhost:5180`
-   - Redirect URLs: `http://localhost:5180/**` (add the deployed URL later)
+   - Site URL: `http://localhost:5180`, or your deployed origin
+   - Redirect URLs: `http://localhost:5180/**`, the deployed origin, **and**
+     `com.lakbai.app://auth-callback`
+     (the APK's Custom Tab hands Google's answer back through that scheme; if it
+     is missing, the browser lands on the Site URL and the app stays signed out)
 
 ## 3. Test
 
