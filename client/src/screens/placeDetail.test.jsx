@@ -80,6 +80,48 @@ describe('PlaceDetail visitor reviews', () => {
   });
 });
 
+describe('PlaceDetail review box', () => {
+  it('has no manual resize handle', () => {
+    const html = render();
+    expect(html).toContain('data-testid="review-text"');
+    expect(html).toContain('resize:none');
+    expect(html).not.toContain('resize:vertical');
+  });
+
+  it('grows with the text up to a cap, then scrolls', async () => {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    await React.act(async () => {
+      root.render(
+        <PlaceDetail place={PLACE} coords={{ lng: 120, lat: 16 }} push={() => {}} pop={() => {}} showToast={() => {}} setTab={() => {}} user={{ id: 'u1' }}/>
+      );
+    });
+    const box = container.querySelector('[data-testid="review-text"]');
+    expect(box.style.resize).toBe('none');
+
+    const type = async (text, scrollHeight) => {
+      Object.defineProperty(box, 'scrollHeight', { configurable: true, value: scrollHeight });
+      const setValue = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value').set;
+      await React.act(async () => {
+        setValue.call(box, text);
+        box.dispatchEvent(new window.Event('input', { bubbles: true }));
+      });
+    };
+
+    await type('Loved the view', 160);
+    expect(box.style.height).toBe('160px');
+    expect(box.style.overflowY).toBe('hidden');
+
+    await type('x'.repeat(2000), 900);
+    expect(box.style.height).toBe('220px');
+    expect(box.style.overflowY).toBe('auto');
+
+    await React.act(async () => root.unmount());
+    container.remove();
+  });
+});
+
 describe('PlaceDetail directions', () => {
   it('asks the app for an in-app Mapbox route instead of opening Google Maps', async () => {
     const openDirections = vi.fn();

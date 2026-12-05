@@ -68,6 +68,7 @@ export default function PlaceDetail({ place, coords, hasFix = true, user, pop, s
   const [brokenImgs, setBrokenImgs] = useState({});
   const [slide, setSlide] = useState(0);
   const heroTrackRef = useRef(null);
+  const reviewBoxRef = useRef(null);
   const p = freshPhotoData ? { ...(place || {}), ...freshPhotoData } : (place || {});
   const [saved, setSaved] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -103,6 +104,17 @@ export default function PlaceDetail({ place, coords, hasFix = true, user, pop, s
   const gallery = photos && photos.length ? photos : (heroPhoto ? [heroPhoto] : []);
   useEffect(() => { setSlide(0); }, [p.id, p.name]);
   useEffect(() => attachCarouselDrag(heroTrackRef.current), [gallery.length]);
+  // The review box grows with what the traveller writes. No corner drag: the
+  // height is derived from the content, capped so the form never swallows the
+  // page, and scrolls once it hits the cap.
+  useEffect(() => {
+    const el = reviewBoxRef.current;
+    if (!el) return;
+    const content = el.scrollHeight || 0;
+    const height = Math.min(220, Math.max(96, content));
+    el.style.height = height + 'px';
+    el.style.overflowY = content > 220 ? 'auto' : 'hidden';
+  }, [reviewText]);
   function goToSlide(idx){
     if (!gallery.length) return;
     const clamped = Math.max(0, Math.min(gallery.length - 1, idx));
@@ -665,13 +677,13 @@ export default function PlaceDetail({ place, coords, hasFix = true, user, pop, s
               </div>
               <textarea
                 data-testid="review-text"
-                rows={2}
+                ref={reviewBoxRef}
+                rows={3}
                 placeholder="Share a quick tip or what it was like (optional)"
-                style={{ resize:'none' }}
                 value={reviewText}
                 disabled={submittingReview}
                 onChange={e => setReviewText(e.target.value)}
-                style={{ width:'100%', border:'1px solid #E2E8F0', borderRadius:10, padding:'8px 10px', fontSize:12.5, fontFamily:'inherit', resize:'vertical', boxSizing:'border-box' }}
+                style={{ width:'100%', border:'1px solid #E2E8F0', borderRadius:10, padding:'10px 12px', fontSize:12.5, fontFamily:'inherit', lineHeight:1.55, resize:'none', boxSizing:'border-box', minHeight:96, maxHeight:220 }}
               />
               <button
                 type="submit"
