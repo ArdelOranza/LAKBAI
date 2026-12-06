@@ -3,7 +3,7 @@
 // much is left. Google-Maps-like numbers, computed locally from the Mapbox
 // geometry — no extra API call while driving.
 import { describe, it, expect } from 'vitest';
-import { routeProgress, remainingRoute } from './nav.js';
+import { routeProgress, remainingRoute, routeBearing } from './nav.js';
 
 // A straight north-bound line: 0.01° lat per point ≈ 1.11 km per step.
 const LINE = [[120.23, 16.03], [120.23, 16.04], [120.23, 16.05], [120.23, 16.06], [120.23, 16.07]];
@@ -94,5 +94,31 @@ describe('remainingRoute', () => {
     const rem = remainingRoute(LINE, { lng: 120.23, lat: 16.07 });
     expect(rem.length).toBeGreaterThanOrEqual(2);
     expect(rem.at(-1)).toEqual([120.23, 16.07]);
+  });
+});
+
+describe('routeBearing', () => {
+  it('points along the direction of travel as a compass heading', () => {
+    // North-bound line: heading 0° (north is up).
+    expect(routeBearing(LINE, { lng: 120.23, lat: 16.04 })).toBeCloseTo(0, 0);
+    // East-bound line: heading ~90°.
+    const east = [[120.23, 16.03], [120.24, 16.03]];
+    expect(routeBearing(east, { lng: 120.235, lat: 16.03 })).toBeGreaterThan(80);
+    expect(routeBearing(east, { lng: 120.235, lat: 16.03 })).toBeLessThan(100);
+  });
+
+  it('blends the heading through a corner instead of snapping to the new leg', () => {
+    // West, then north: the bearing turns from 270° toward 0° across the corner.
+    const corner = [[120.23, 16.03], [120.22, 16.03], [120.22, 16.04]];
+    const atCorner = routeBearing(corner, { lng: 120.22001, lat: 16.03 });
+    expect(atCorner).toBeGreaterThan(270);
+    expect(atCorner).toBeLessThan(340);
+    // Well onto the north leg it has settled on 0°.
+    expect(routeBearing(corner, { lng: 120.22, lat: 16.035 })).toBeCloseTo(0, 0);
+  });
+
+  it('falls back to the first leg heading when there is no usable fix', () => {
+    expect(routeBearing(LINE, null)).toBeCloseTo(0, 0);
+    expect(routeBearing([[120.23, 16.03]], { lng: 120.23, lat: 16.03 })).toBe(0);
   });
 });

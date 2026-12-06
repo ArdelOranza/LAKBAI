@@ -7,7 +7,7 @@ import { Map, MapMarker, MarkerContent, MapRoute } from '@/components/ui/map';
 import { mapboxToken } from '../staticMap.js';
 import { haversineKm } from '../geo.js';
 import { fetchRoute, routeDistanceLabel, routeDurationLabel } from '../directions.js';
-import { routeProgress, remainingRoute } from '../nav.js';
+import { routeProgress, remainingRoute, routeBearing } from '../nav.js';
 
 /** Turn arrow for a Mapbox maneuver. */
 function ManeuverIcon({ step, size = 26 }){
@@ -39,6 +39,10 @@ const REROUTE_MIN_MS = 12000;
 const REROUTE_DEBOUNCE_MS = 1500;
 const SMOOTH_MS = 500;
 const SNAP_KM = 0.5;
+// Heading-up leaves the dot a little below centre so more of the road ahead is
+// visible — the map's own padding shifts the camera centre up without moving
+// the puck off its true position.
+const NAV_LOOK_AHEAD = { top: 90 };
 
 /**
  * Interpolate GPS updates at 60fps via requestAnimationFrame so the blue dot
@@ -92,6 +96,25 @@ function useSmoothCoords(coords){
   }, [lng, lat]);
 
   return pos || coords;
+}
+
+/**
+ * Unwrap a 0–360° travel bearing into a continuous one, so when the camera
+ * eases (Re-center / Overview) it turns the short way instead of spinning a
+ * whole revolution across the 0°/360° seam. Derived from the previous render
+ * (React's "adjust state while rendering" pattern), so no ref is read in render.
+ */
+function useHeadingBearing(target){
+  const [state, setState] = useState({ at: null, deg: 0 });
+  if (target !== state.at){
+    setState(prev => ({
+      at: target,
+      deg: target == null
+        ? prev.deg
+        : prev.deg + ((((target - prev.deg) % 360) + 540) % 360 - 180),
+    }));
+  }
+  return target == null ? 0 : state.deg;
 }
 
 function arriveClock(seconds){
@@ -236,8 +259,21 @@ export default function RouteSheet({ place, coords, hasFix = true, requestFix, o
   }, [voiceOn, nav?.arrived, nav?.nextStepIndex, nav?.nextInstruction, nav?.toStepM, name]);
 
   const camCoords = smoothCoords || coords;
+  // Heading-up only while we are actively guiding with a fix: the pre-fix
+  // preview, route Overview and the arrived state stay north-up.
+  const headingUp = Boolean(route?.coordinates?.length && nav && !nav.arrived && hasFix);
+  const targetBearing = useMemo(
+    () => (headingUp ? routeBearing(route.coordinates, smoothCoords || coords) : null),
+    [headingUp, route, smoothCoords?.lng, smoothCoords?.lat], // eslint-disable-line react-hooks/exhaustive-deps
+  );
+  const headingBearing = useHeadingBearing(targetBearing);
   const baseCamera = nav
-    ? { center: [camCoords.lng, camCoords.lat], zoom: NAV_ZOOM, ...(cameraEase ? { ease: true } : {}) }
+    ? {
+        center: [camCoords.lng, camCoords.lat],
+        zoom: NAV_ZOOM,
+        ...(headingUp ? { bearing: headingBearing, padding: NAV_LOOK_AHEAD } : {}),
+        ...(cameraEase ? { ease: true } : {}),
+      }
     : preview
       || (dest ? { center: [dest.lng, dest.lat], zoom: PLACE_ZOOM } : null)
       || (camCoords ? { center: [camCoords.lng, camCoords.lat], zoom: PLACE_ZOOM } : null);

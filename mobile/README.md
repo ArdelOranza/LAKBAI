@@ -95,9 +95,9 @@ Bump both `versionCode` / `versionName` in
 
 | | |
 |---|---|
-| Version | 1.5.0 (versionCode 17) — navigation polish (route line trims behind you, dot-only GPS pin, 60fps smooth motion, "Then" label fix), beaches glyph on the map, auto-growing textboxes that shrink back, no focus colour change on text fields, auto-growing chat composer, "Ask LakbAI" pre-fills a prompt about the place, accurate popup road distance, refreshed icons |
-| Size | 5,040,166 bytes |
-| SHA-256 | `B6CF033A3316DF2B2A3335D29DDA460780341754BFA4F9D7DCCD3C7451A2308B` |
+| Version | 1.5.1 (versionCode 18) — heading-up navigation (the map turns so your direction of travel points up, with a forward look-ahead), plus navigation polish (route line trims behind you, dot-only GPS pin, 60fps smooth motion, "Then" label fix), beaches glyph on the map, auto-growing textboxes that shrink back, no focus colour change on text fields, auto-growing chat composer, "Ask LakbAI" pre-fills a prompt about the place, accurate popup road distance, refreshed icons |
+| Size | 5,040,526 bytes |
+| SHA-256 | `071DD7B0CA3403090AD89967B9F2B0CEDB310001E8A1EC78A683BB0FD199DEEA` |
 | Signer | `CN=LakbAI, O=LakbAI, L=Lingayen, ST=Pangasinan, C=PH` |
 
 The same file is served at `client/public/LakbAI.apk` and downloaded from the

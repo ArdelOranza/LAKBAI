@@ -222,9 +222,26 @@ describe('RouteSheet live guidance', () => {
     });
     expect(routeProps.centers.at(-1)).toEqual([120.23, 16.05]);
     expect(routeProps.viewports.at(-1)?.ease).toBe(true);
+    // Overview stays north-up: no heading-up bearing and no look-ahead padding.
+    expect(routeProps.viewports.at(-1)?.bearing).toBeUndefined();
+    expect(routeProps.viewports.at(-1)?.padding).toBeUndefined();
 
     await React.act(async () => root.unmount());
     container.remove();
+  });
+
+  it('rotates the map heading-up with a forward look-ahead while guiding', async () => {
+    fetchRoute.mockResolvedValue(LIVE);
+    await mount({ place: DEST, coords: at(16.04), hasFix: true, onClose: () => {} });
+
+    const vp = routeProps.viewports.at(-1);
+    // North-bound route → the map turns so heading (north) points up.
+    expect(typeof vp.bearing).toBe('number');
+    expect(vp.bearing).toBeCloseTo(0, 1);
+    // The dot sits a little below centre so more road ahead is visible.
+    expect(vp.padding).toEqual({ top: 90 });
+    // Padding shifts the camera, not the puck — the dot keeps its true fix.
+    expect(routeProps.centers.at(-1)).toEqual([120.23, 16.04]);
   });
 
   it('draws dot-only GPS puck, full-opacity casing, trims passed route, and smoothly interpolates small GPS updates', async () => {
