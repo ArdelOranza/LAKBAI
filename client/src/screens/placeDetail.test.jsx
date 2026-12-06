@@ -137,8 +137,18 @@ describe('PlaceDetail review box', () => {
     const box = container.querySelector('[data-testid="review-text"]');
     expect(box.style.resize).toBe('none');
 
-    const type = async (text, scrollHeight) => {
-      Object.defineProperty(box, 'scrollHeight', { configurable: true, value: scrollHeight });
+    // A real textarea reports scrollHeight = max(content, current height), so a
+    // naive autosizer grows but never shrinks. Model that here.
+    let content = 0;
+    Object.defineProperty(box, 'scrollHeight', {
+      configurable: true,
+      get(){
+        const fixed = parseInt(box.style.height, 10);
+        return Math.max(content, Number.isFinite(fixed) ? fixed : 0);
+      },
+    });
+    const type = async (text, ch) => {
+      content = ch;
       const setValue = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value').set;
       await React.act(async () => {
         setValue.call(box, text);
@@ -153,6 +163,11 @@ describe('PlaceDetail review box', () => {
     await type('x'.repeat(2000), 900);
     expect(box.style.height).toBe('220px');
     expect(box.style.overflowY).toBe('auto');
+
+    // Clearing shrinks it back to the floor instead of staying tall.
+    await type('', 40);
+    expect(box.style.height).toBe('96px');
+    expect(box.style.overflowY).toBe('hidden');
 
     await React.act(async () => root.unmount());
     container.remove();

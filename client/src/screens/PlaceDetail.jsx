@@ -106,10 +106,12 @@ export default function PlaceDetail({ place, coords, hasFix = true, user, pop, s
   useEffect(() => attachCarouselDrag(heroTrackRef.current), [gallery.length]);
   // The review box grows with what the traveller writes. No corner drag: the
   // height is derived from the content, capped so the form never swallows the
-  // page, and scrolls once it hits the cap.
+  // page, and scrolls once it hits the cap. Collapse before measuring, or a
+  // fixed height makes scrollHeight report the box itself and it never shrinks.
   useEffect(() => {
     const el = reviewBoxRef.current;
     if (!el) return;
+    el.style.height = 'auto';
     const content = el.scrollHeight || 0;
     const height = Math.min(220, Math.max(96, content));
     el.style.height = height + 'px';

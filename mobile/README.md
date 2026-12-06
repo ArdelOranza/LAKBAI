@@ -95,9 +95,9 @@ Bump both `versionCode` / `versionName` in
 
 | | |
 |---|---|
-| Version | 1.4.7 (versionCode 14) — no focus colour change on text fields, auto-growing chat composer (wraps, no side scroll), "Ask LakbAI" pre-fills a prompt about the place, accurate popup road distance, refreshed icons |
-| Size | 5,039,922 bytes |
-| SHA-256 | `D60BF115859558293343AA74258B23476A02CC0FA012121D87097513D881DC9E` |
+| Version | 1.4.8 (versionCode 15) — auto-growing textboxes shrink back when cleared, no focus colour change on text fields, auto-growing chat composer (wraps, no side scroll), "Ask LakbAI" pre-fills a prompt about the place, accurate popup road distance, refreshed icons |
+| Size | 5,039,938 bytes |
+| SHA-256 | `10566A7CDFD3A2E355721946B60B720300728310838872BF78AF14678C7EE71C` |
 | Signer | `CN=LakbAI, O=LakbAI, L=Lingayen, ST=Pangasinan, C=PH` |
 
 The same file is served at `client/public/LakbAI.apk` and downloaded from the

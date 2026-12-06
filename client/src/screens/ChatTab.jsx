@@ -292,10 +292,13 @@ export default function ChatTab({ user, coords, hasFix = true, push, setTab, sho
 
   // The composer grows with the message so a long question is never hidden
   // behind a one-line box, then scrolls once it hits the cap. It wraps and
-  // pins overflow-x shut, so a long line never scrolls sideways.
+  // pins overflow-x shut, so a long line never scrolls sideways. Collapse the
+  // box before measuring: a fixed height makes scrollHeight report at least the
+  // current height, so without this the box grows once and never shrinks back.
   useEffect(() => {
     const el = inputRef.current;
     if (!el) return;
+    el.style.height = 'auto';
     const content = el.scrollHeight || 0;
     el.style.height = Math.min(120, Math.max(38, content)) + 'px';
     el.style.overflowY = content > 120 ? 'auto' : 'hidden';
