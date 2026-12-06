@@ -19,6 +19,11 @@ vi.mock('../staticMap.js', () => ({
   placeImage: () => null,
   mapboxToken: () => 'pk.test',
 }));
+vi.mock('../directions.js', () => ({
+  fetchRoute: vi.fn(async () => ({ coordinates: [[120.23, 16.03], [120.09, 16.11]], distanceM: 1200, durationS: 240, steps: [] })),
+  routeDistanceLabel: m => (Math.round(m) < 1000 ? `${Math.round(m)} m` : `${(m / 1000).toFixed(1)} km`),
+  routeDurationLabel: s => `${Math.max(1, Math.round(s / 60))} min`,
+}));
 
 import SpotPopup from './SpotPopup.jsx';
 

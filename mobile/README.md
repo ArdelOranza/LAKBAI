@@ -95,9 +95,9 @@ Bump both `versionCode` / `versionName` in
 
 | | |
 |---|---|
-| Version | 1.4.3 (versionCode 10) — long-text wrap fix + themed directions |
-| Size | 5,037,082 bytes |
-| SHA-256 | `6B4EC3CC264657653029EC6517021B89495FADE9A1CF4CD0AC91FE340003B58D` |
+| Version | 1.4.4 (versionCode 11) — accurate road distance in the place popup, refreshed category and bottom-nav icons |
+| Size | 5,039,702 bytes |
+| SHA-256 | `66A913BE2560FE3990A1D8E325D5B117624651C782C3D9D3F9AC157B932E2600` |
 | Signer | `CN=LakbAI, O=LakbAI, L=Lingayen, ST=Pangasinan, C=PH` |
 
 The same file is served at `client/public/LakbAI.apk` and downloaded from the

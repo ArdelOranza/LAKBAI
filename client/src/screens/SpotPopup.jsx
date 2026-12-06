@@ -6,6 +6,7 @@ import {
 import { useAuth } from '../AuthContext.jsx';
 import { saveFavorite, listFavorites } from '../store.js';
 import { haversineKm, formatDistance } from '../geo.js';
+import { fetchRoute, routeDistanceLabel, routeDurationLabel } from '../directions.js';
 import { dragOffset, shouldDismiss } from '../sheetDrag.js';
 import { popupBlurb } from '../popupBlurb.js';
 import { FALLBACK_CENTER } from '../App.jsx';
@@ -60,6 +61,25 @@ export default function SpotPopup({ spot, coords, pop, push, showToast, user, se
   const km = hasFix ? haversineKm(coords.lng, coords.lat, spot.lng, spot.lat) : null;
   const vibe = vibeFor(spot);
   const hasDest = validCoord(spot.lng) && validCoord(spot.lat);
+
+  // Real road distance — the same Mapbox route the directions screen shows — so
+  // the popup never labels a crow-flies guess as an accurate distance. While the
+  // route loads (or if it can't be fetched) it keeps the crow-flies estimate,
+  // with no misleading label.
+  const [route, setRoute] = useState(null);
+  useEffect(() => {
+    if (!hasFix || !hasDest) { setRoute(null); return undefined; }
+    const ctrl = new AbortController();
+    setRoute(null);
+    fetchRoute({ from: coords, to: { lng: Number(spot.lng), lat: Number(spot.lat) }, token: mapboxToken(), signal: ctrl.signal })
+      .then(r => { if (!ctrl.signal.aborted) setRoute(r); })
+      .catch(() => { /* keep the estimate */ });
+    return () => ctrl.abort();
+  }, [hasFix, hasDest, spot.lng, spot.lat]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const distanceText = route
+    ? `${routeDistanceLabel(route.distanceM)} · ${routeDurationLabel(route.durationS)}`
+    : (km != null ? formatDistance(km) : null);
 
   useEffect(() => {
     let alive = true;
@@ -167,9 +187,9 @@ export default function SpotPopup({ spot, coords, pop, push, showToast, user, se
           <span className="spot-vibe">
             <vibe.Icon size={11}/> {vibe.label}
           </span>
-          {km != null && (
+          {distanceText && (
             <span style={{ display:'inline-flex', alignItems:'center', gap:5, fontSize:12, color:'var(--ink)', fontWeight:600 }}>
-              <Navigation size={14} color="var(--muted-ink)"/> {formatDistance(km)} straight-line
+              <Navigation size={14} color="var(--muted-ink)"/> {distanceText}
             </span>
           )}
         </div>

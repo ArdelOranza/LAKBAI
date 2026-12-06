@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  MapPin, Search, Mic, Umbrella, UtensilsCrossed, Soup, CalendarDays,
+  MapPin, Search, Mic,
   ArrowRight, Plus, Star,
 } from 'lucide-react';
+import { HomeBeaches, HomeRestaurants, HomeFood, HomeEvents } from '../icons.jsx';
 import { recommend } from '../api.js';
 import { fetchCatalogue } from '../catalogue.js';
 import { reverseGeocode } from '../geocode.js';
@@ -24,10 +25,10 @@ import { startVoiceInput } from '../voice.js';
 // import PangasinanMap from '../PangasinanMap.jsx'; // parked with the map header
 
 const QUICK = [
-  ['Beaches', Umbrella, { name:'browse', kind:'beaches' }],
-  ['Restaurants', UtensilsCrossed, { name:'browse', kind:'dining' }],
-  ['Local Food', Soup, { name:'search', query:'local food pangasinan' }],
-  ['Events', CalendarDays, { name:'events' }],
+  ['Beaches', HomeBeaches, { name:'browse', kind:'beaches' }],
+  ['Restaurants', HomeRestaurants, { name:'browse', kind:'dining' }],
+  ['Local Food', HomeFood, { name:'search', query:'local food pangasinan' }],
+  ['Events', HomeEvents, { name:'events' }],
 ];
 
 // The last good feed lives in localStorage (per account). Distance only matters

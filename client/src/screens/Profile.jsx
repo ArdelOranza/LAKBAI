@@ -3,6 +3,7 @@ import { useAuth } from '../AuthContext.jsx';
 import { listPlans, listMyReviews } from '../store.js';
 import { loadPrefs } from '../prefs.js';
 import { Route, MessageSquare, Bookmark, SlidersHorizontal, ChevronRight, LogOut, Download, MapPinPlus } from 'lucide-react';
+import { ProfileReviews } from '../icons.jsx';
 
 // The APK row is pointless inside the Android shell itself.
 const inNativeApp = () => typeof window !== 'undefined' && !!window.Capacitor?.isNativePlatform?.();
@@ -78,7 +79,7 @@ export default function Profile({ push, setTab, user, signOut }){
             <span className="chev"><ChevronRight size={18}/></span>
           </button>
           <button className="menu-row" data-testid="menu-reviews" onClick={() => push({ name:'myReviews' })}>
-            <span className="mi"><MessageSquare size={18}/></span>
+            <span className="mi"><ProfileReviews size={18}/></span>
             My Reviews
             <span className="chev"><ChevronRight size={18}/></span>
           </button>
@@ -91,7 +92,7 @@ export default function Profile({ push, setTab, user, signOut }){
             <a className="menu-row" data-testid="menu-android" href="/LakbAI.apk" download="LakbAI.apk" style={{ textDecoration:'none' }}>
               <span className="mi"><Download size={18}/></span>
               Get the Android app
-              <span style={{ marginLeft:'auto', fontSize:11.5, fontWeight:600, color:'#64748B', letterSpacing:0 }}>v1.4.3</span>
+              <span style={{ marginLeft:'auto', fontSize:11.5, fontWeight:600, color:'#64748B', letterSpacing:0 }}>v1.4.4</span>
             </a>
           )}
         </div>

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { House, Map, MessageSquare, Backpack, UserRound, Check, AlertCircle, X, Image as ImageIcon } from 'lucide-react';
+import { House, Map, UserRound, Check, AlertCircle, X, Image as ImageIcon } from 'lucide-react';
+import { NavChat, NavItinerary } from './icons.jsx';
 import GoogleMark from './GoogleMark.jsx';
 
 /** Neutral, icon-based stand-in for a missing photo. No gradients, no emoji. */
@@ -41,7 +42,7 @@ export function Toast({ toast, onClose }){
 }
 
 const TAB_ITEMS = [
-  ['home', House], ['map', Map], ['chat', MessageSquare], ['saved', Backpack], ['profile', UserRound],
+  ['home', House], ['map', Map], ['chat', NavChat], ['saved', NavItinerary], ['profile', UserRound],
 ];
 export function TabBar({ tab, onTab }){
   return (
