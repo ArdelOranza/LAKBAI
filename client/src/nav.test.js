@@ -3,7 +3,7 @@
 // much is left. Google-Maps-like numbers, computed locally from the Mapbox
 // geometry — no extra API call while driving.
 import { describe, it, expect } from 'vitest';
-import { routeProgress } from './nav.js';
+import { routeProgress, remainingRoute } from './nav.js';
 
 // A straight north-bound line: 0.01° lat per point ≈ 1.11 km per step.
 const LINE = [[120.23, 16.03], [120.23, 16.04], [120.23, 16.05], [120.23, 16.06], [120.23, 16.07]];
@@ -71,5 +71,28 @@ describe('routeProgress', () => {
     // 1665 m of the 2220 m second leg left, at its own 120 s pace: ~90 s.
     expect(nav.remainingS).toBeGreaterThan(80);
     expect(nav.remainingS).toBeLessThan(100);
+  });
+});
+
+describe('remainingRoute', () => {
+  it('returns the full route at the start or when location is missing', () => {
+    expect(remainingRoute(LINE, { lng: 120.23, lat: 16.03 })).toEqual(LINE);
+    expect(remainingRoute(LINE, null)).toEqual(LINE);
+    expect(remainingRoute([], { lng: 120.23, lat: 16.03 })).toEqual([]);
+  });
+
+  it('trims passed segments behind the current position and starts from the projected point', () => {
+    const rem = remainingRoute(LINE, { lng: 120.23, lat: 16.055 });
+    expect(rem).toHaveLength(3);
+    expect(rem[0][0]).toBeCloseTo(120.23, 5);
+    expect(rem[0][1]).toBeCloseTo(16.055, 5);
+    expect(rem[1]).toEqual([120.23, 16.06]);
+    expect(rem[2]).toEqual([120.23, 16.07]);
+  });
+
+  it('keeps at least two coordinates at the destination so the line remains valid', () => {
+    const rem = remainingRoute(LINE, { lng: 120.23, lat: 16.07 });
+    expect(rem.length).toBeGreaterThanOrEqual(2);
+    expect(rem.at(-1)).toEqual([120.23, 16.07]);
   });
 });

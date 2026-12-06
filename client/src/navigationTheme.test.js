@@ -23,4 +23,14 @@ describe('directions screen uses the theme blue', () => {
     expect(css).not.toMatch(/\.nav-eta b\.is-live\{[^}]*#15803d/i);
     expect(css).not.toMatch(/\.nav-trip-fill\.is-done\{[^}]*#15803d/i);
   });
+
+  it('keeps the Then label unclipped and uses a dot-only GPS puck', () => {
+    const thenTag = /\.nav-then-tag\{[^}]*\}/.exec(css)?.[0] || '';
+    const thenTxt = /\.nav-then-txt\{[^}]*\}/.exec(css)?.[0] || '';
+    expect(thenTag).toContain('flex:0 0 auto');
+    expect(thenTag).toContain('white-space:nowrap');
+    expect(thenTxt).toContain('flex:1 1 auto');
+    expect(thenTxt).toContain('min-width:0');
+    expect(css).not.toContain('.route-puck-cone');
+  });
 });

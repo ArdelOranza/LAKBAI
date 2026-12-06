@@ -341,9 +341,35 @@ const Map = forwardRef(function Map(
   // Sync controlled viewport to map
   useEffect(() => {
     if (!mapInstance || !isControlled || !viewport) return;
-    // If the map is being dragged while a radius tap changes the zoom, don't
-    // drop it — retry once it settles instead of desyncing until the next tap.
-    if (mapInstance.isMoving()){
+
+    const current = getViewport(mapInstance);
+    const next = {
+      center: viewport.center ?? current.center,
+      zoom: viewport.zoom ?? current.zoom,
+      bearing: viewport.bearing ?? current.bearing,
+      pitch: viewport.pitch ?? current.pitch,
+      ...(viewport.padding ? { padding: viewport.padding } : {}),
+    };
+
+    if (
+      next.center[0] === current.center[0] &&
+      next.center[1] === current.center[1] &&
+      next.zoom === current.zoom &&
+      next.bearing === current.bearing &&
+      next.pitch === current.pitch &&
+      !viewport.padding
+    ) {
+      return;
+    }
+
+    // Zoom shifts (e.g. Overview <-> Re-center) or explicit ease flags animate
+    // smoothly with easeTo; 60fps per-frame pan ticks stay on jumpTo.
+    const shouldEase =
+      Math.abs(next.zoom - current.zoom) > 0.1 || Boolean(viewport.ease);
+
+    // If the map is being dragged (or easing) while a pan tick arrives, defer
+    // instead of fighting the active gesture/tween.
+    if (!shouldEase && mapInstance.isMoving()){
       const retry = setTimeout(() => {
         if (mapInstance && isControlled && !mapInstance.isMoving()) {
           internalUpdateRef.current = true;
@@ -362,27 +388,13 @@ const Map = forwardRef(function Map(
       return () => clearTimeout(retry);
     }
 
-    const current = getViewport(mapInstance);
-    const next = {
-      center: viewport.center ?? current.center,
-      zoom: viewport.zoom ?? current.zoom,
-      bearing: viewport.bearing ?? current.bearing,
-      pitch: viewport.pitch ?? current.pitch,
-    };
-
-    if (
-      next.center[0] === current.center[0] &&
-      next.center[1] === current.center[1] &&
-      next.zoom === current.zoom &&
-      next.bearing === current.bearing &&
-      next.pitch === current.pitch
-    ) {
-      return;
-    }
-
     internalUpdateRef.current = true;
     try {
-      mapInstance.jumpTo(next);
+      if (shouldEase && typeof mapInstance.easeTo === "function") {
+        mapInstance.easeTo({ ...next, duration: viewport.duration ?? 450 });
+      } else {
+        mapInstance.jumpTo(next);
+      }
     } finally {
       internalUpdateRef.current = false;
     }

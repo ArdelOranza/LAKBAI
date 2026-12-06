@@ -14,18 +14,20 @@ vi.mock('../directions.js', () => ({
 }));
 vi.mock('../staticMap.js', () => ({ mapboxToken: () => 'pk.test' }));
 
-const routeProps = vi.hoisted(() => ({ routes: [], markers: [], centers: [], zooms: [], onUserPan: null }));
+const routeProps = vi.hoisted(() => ({ routes: [], routeStyles: [], markers: [], centers: [], zooms: [], viewports: [], onUserPan: null }));
 vi.mock('@/components/ui/map', () => {
   const React2 = require('react');
   return {
     Map: ({ viewport, onUserPan, children }) => {
       routeProps.centers.push(viewport?.center);
       routeProps.zooms.push(viewport?.zoom);
+      routeProps.viewports.push(viewport);
       routeProps.onUserPan = onUserPan;
       return React2.createElement('div', { 'data-testid': 'route-map' }, children);
     },
-    MapRoute: ({ coordinates }) => {
+    MapRoute: ({ id, coordinates, color, opacity }) => {
       routeProps.routes.push(coordinates);
+      routeProps.routeStyles.push({ id, color, opacity });
       return React2.createElement('div', { 'data-testid': 'route-line' });
     },
     MapMarker: ({ longitude, latitude, children }) => {
@@ -62,9 +64,11 @@ async function mount(props){
 beforeEach(() => {
   fetchRoute.mockReset();
   routeProps.routes.length = 0;
+  routeProps.routeStyles.length = 0;
   routeProps.markers.length = 0;
   routeProps.centers.length = 0;
   routeProps.zooms.length = 0;
+  routeProps.viewports.length = 0;
   routeProps.onUserPan = null;
   document.body.innerHTML = '';
 });
@@ -217,8 +221,62 @@ describe('RouteSheet live guidance', () => {
       overviewBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
     });
     expect(routeProps.centers.at(-1)).toEqual([120.23, 16.05]);
+    expect(routeProps.viewports.at(-1)?.ease).toBe(true);
 
     await React.act(async () => root.unmount());
     container.remove();
+  });
+
+  it('draws dot-only GPS puck, full-opacity casing, trims passed route, and smoothly interpolates small GPS updates', async () => {
+    fetchRoute.mockResolvedValue(LIVE);
+    const rafQueue = [];
+    const origRaf = globalThis.requestAnimationFrame;
+    const origCancel = globalThis.cancelAnimationFrame;
+    const origPerfNow = performance.now.bind(performance);
+    let nowMs = 0;
+    globalThis.requestAnimationFrame = cb => { rafQueue.push(cb); return rafQueue.length; };
+    globalThis.cancelAnimationFrame = () => {};
+    vi.spyOn(performance, 'now').mockImplementation(() => nowMs);
+
+    try {
+      const { container, root } = await mount({ place: DEST, coords: at(16.03), hasFix: true, onClose: () => {} });
+
+      // Dot-only pin: no directional cone or arrow SVG inside .route-puck
+      expect(container.querySelector('.route-puck-cone')).toBeNull();
+      const puck = container.querySelector('.route-puck');
+      expect(puck).not.toBeNull();
+      expect(puck.querySelector('svg')).toBeNull();
+
+      // Full-opacity route casing (#0B47A1 border + #1A73E8 core)
+      expect(routeProps.routeStyles.slice(-2)).toEqual([
+        { id: 'lakbai-route-casing', color: '#0B47A1', opacity: 1 },
+        { id: 'lakbai-directions', color: '#1A73E8', opacity: 1 },
+      ]);
+
+      // Move 0.001 deg (~111 m, within snap threshold) so RAF interpolates smoothly
+      await React.act(async () => { root.render(<RouteSheet place={DEST} coords={at(16.031)} hasFix onClose={() => {}}/>); });
+      expect(rafQueue.length).toBeGreaterThan(0);
+
+      // Mid-animation at 250ms: dot sits strictly between 16.03 and 16.031
+      nowMs = 250;
+      await React.act(async () => { rafQueue.shift()(250); });
+      const midLat = routeProps.centers.at(-1)[1];
+      expect(midLat).toBeGreaterThan(16.03);
+      expect(midLat).toBeLessThan(16.031);
+
+      // Finish animation at 500ms: dot reaches target and trims route start
+      nowMs = 500;
+      await React.act(async () => { rafQueue.shift()(500); });
+      expect(routeProps.centers.at(-1)[1]).toBeCloseTo(16.031, 5);
+      expect(routeProps.routes.at(-1)[0][1]).toBeCloseTo(16.031, 5);
+
+      await React.act(async () => root.unmount());
+      container.remove();
+    } finally {
+      globalThis.requestAnimationFrame = origRaf;
+      globalThis.cancelAnimationFrame = origCancel;
+      vi.restoreAllMocks();
+      void origPerfNow;
+    }
   });
 });

@@ -713,14 +713,15 @@ li{margin:6px 0}
 .nav-card{pointer-events:auto;position:relative;overflow:hidden;background:var(--primary);color:#fff;border-radius:20px;box-shadow:0 14px 32px -10px rgba(15,23,42,.38),0 2px 6px rgba(15,23,42,.12);transition:background-color .22s var(--ease-out)}
 .nav-card.is-rerouting{background:#334155}
 .nav-card.is-done{background:var(--primary)}
-.nav-card-main{display:flex;align-items:center;gap:14px;padding:15px 16px}
+.nav-card-main{display:flex;align-items:center;gap:14px;padding:14px 18px}
 .nav-card-ico{flex:0 0 36px;width:36px;height:36px;display:grid;place-items:center;color:#fff}
 .nav-card-text{min-width:0;flex:1;display:flex;flex-direction:column;gap:2px}
 .nav-card-dist{font-size:20px;font-weight:800;letter-spacing:-.03em;line-height:1.1;font-variant-numeric:tabular-nums;color:#fff}
 .nav-card-text b{font-size:15px;line-height:1.25;font-weight:600;letter-spacing:-.015em;color:rgba(255,255,255,.94);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
-.nav-then-strip{display:flex;align-items:center;gap:8px;background:var(--primary-strong);border-top:1px solid rgba(255,255,255,.1);padding:8px 16px;font-size:12px;font-weight:600;color:rgba(255,255,255,.92)}
-.nav-then-tag{opacity:.68;font-weight:500}
-.nav-then-txt{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.nav-then-strip{display:flex;align-items:center;gap:8px;min-height:36px;background:var(--primary-strong);border-top:1px solid rgba(255,255,255,.1);padding:9px 18px;font-size:12px;font-weight:600;color:rgba(255,255,255,.92)}
+.nav-then-tag{flex:0 0 auto;white-space:nowrap;opacity:.75;font-weight:600}
+.nav-then-strip svg{flex:0 0 auto}
+.nav-then-txt{flex:1 1 auto;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .nav-reroute-bar{position:absolute;left:0;right:0;bottom:0;height:3px;background:rgba(255,255,255,.15);overflow:hidden}
 .nav-reroute-bar::after{content:'';position:absolute;inset:0 auto 0 0;width:38%;background:#93C5FD;border-radius:999px;animation:nav-progress 1.15s var(--ease-std) infinite}
 .nav-rail{position:absolute;right:12px;bottom:calc(132px + var(--safe-bottom));z-index:4;display:flex;flex-direction:column;gap:8px}
@@ -766,9 +767,7 @@ li{margin:6px 0}
 .route-step-text{flex:1;min-width:0;color:var(--ink)}
 .route-step-km{color:var(--muted-ink);font-size:11.5px;font-weight:650;white-space:nowrap;font-variant-numeric:tabular-nums}
 .nav-arrived-foot{margin-top:12px;padding-top:10px;border-top:1px solid #F1F5F9}
-.route-puck-wrap{position:relative;display:grid;place-items:center;width:58px;height:58px}
-.route-puck-cone{position:absolute;width:58px;height:58px;border-radius:50%;background:conic-gradient(from -32deg at 50% 50%, rgba(26,115,232,.32) 0deg, rgba(26,115,232,.12) 32deg, rgba(26,115,232,0) 64deg, transparent 360deg);pointer-events:none}
-.route-puck{position:relative;width:28px;height:28px;border-radius:50%;background:#fff;box-shadow:0 3px 10px rgba(15,23,42,.35);display:grid;place-items:center}
+.route-puck{display:block;width:18px;height:18px;border-radius:50%;background:#1A73E8;border:3px solid #fff;box-shadow:0 2px 8px rgba(15,23,42,.38)}
 .route-end{display:block;filter:drop-shadow(0 3px 4px rgba(15,23,42,.32))}
 .spin{animation:spin 1s linear infinite}
 @keyframes spin{to{transform:rotate(360deg)}}

@@ -5,8 +5,9 @@ import {
 } from 'lucide-react';
 import { Map, MapMarker, MarkerContent, MapRoute } from '@/components/ui/map';
 import { mapboxToken } from '../staticMap.js';
+import { haversineKm } from '../geo.js';
 import { fetchRoute, routeDistanceLabel, routeDurationLabel } from '../directions.js';
-import { routeProgress } from '../nav.js';
+import { routeProgress, remainingRoute } from '../nav.js';
 
 /** Turn arrow for a Mapbox maneuver. */
 function ManeuverIcon({ step, size = 26 }){
@@ -31,30 +32,67 @@ function frameRoute(coordinates){
   return { center: [(minLng + maxLng) / 2, (minLat + maxLat) / 2], zoom };
 }
 
-/** Compass bearing (deg clockwise from north) along the nearest route segment. */
-function routeHeading(coordinates, here){
-  if (!Array.isArray(coordinates) || coordinates.length < 2 || !here) return 0;
-  let bestIdx = 0;
-  let bestD2 = Infinity;
-  for (let i = 0; i < coordinates.length - 1; i++){
-    const dx = coordinates[i][0] - here.lng;
-    const dy = coordinates[i][1] - here.lat;
-    const d2 = dx * dx + dy * dy;
-    if (d2 < bestD2){ bestD2 = d2; bestIdx = i; }
-  }
-  const a = coordinates[bestIdx];
-  const b = coordinates[Math.min(bestIdx + 1, coordinates.length - 1)];
-  const dlng = (b[0] - a[0]) * Math.cos(((a[1] + b[1]) / 2) * (Math.PI / 180));
-  const dlat = b[1] - a[1];
-  if (dlng === 0 && dlat === 0) return 0;
-  return (Math.atan2(dlng, dlat) * 180) / Math.PI;
-}
-
 const NAV_ZOOM = 16;
 const PLACE_ZOOM = 13;
 const OFF_ROUTE_M = 50;
 const REROUTE_MIN_MS = 12000;
 const REROUTE_DEBOUNCE_MS = 1500;
+const SMOOTH_MS = 500;
+const SNAP_KM = 0.5;
+
+/**
+ * Interpolate GPS updates at 60fps via requestAnimationFrame so the blue dot
+ * and camera glide smoothly between discrete location ticks.
+ */
+function useSmoothCoords(coords){
+  const valid = Boolean(coords && Number.isFinite(Number(coords.lng)) && Number.isFinite(Number(coords.lat)));
+  const lng = valid ? Number(coords.lng) : null;
+  const lat = valid ? Number(coords.lat) : null;
+  const [pos, setPos] = useState(() => (valid ? { lng, lat } : null));
+  const posRef = useRef(pos);
+
+  useEffect(() => {
+    if (lng == null || lat == null) {
+      posRef.current = null;
+      setPos(null);
+      return undefined;
+    }
+    const target = { lng, lat };
+    const from = posRef.current;
+    if (!from) {
+      posRef.current = target;
+      setPos(target);
+      return undefined;
+    }
+    if (from.lng === lng && from.lat === lat) return undefined;
+
+    const km = haversineKm(from.lng, from.lat, lng, lat);
+    const reduced = typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    if (reduced || typeof requestAnimationFrame !== 'function' || (km != null && km > SNAP_KM)) {
+      posRef.current = target;
+      setPos(target);
+      return undefined;
+    }
+
+    let raf = 0;
+    const start = performance.now();
+    const tick = now => {
+      const t = Math.min(1, (now - start) / SMOOTH_MS);
+      const ease = 1 - Math.pow(1 - t, 2);
+      const next = {
+        lng: from.lng + (lng - from.lng) * ease,
+        lat: from.lat + (lat - from.lat) * ease,
+      };
+      posRef.current = next;
+      setPos(next);
+      if (t < 1) raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [lng, lat]);
+
+  return pos || coords;
+}
 
 function arriveClock(seconds){
   if (!(seconds > 0)) return '';
@@ -82,9 +120,11 @@ export default function RouteSheet({ place, coords, hasFix = true, requestFix, o
   const [rerouting, setRerouting] = useState(false);
   const [voiceOn, setVoiceOn] = useState(false);
   const [stepsOpen, setStepsOpen] = useState(false);
+  const [cameraEase, setCameraEase] = useState(false);
   const aliveRef = useRef(true);
   const lastRerouteRef = useRef(0);
   const lastSpokenRef = useRef('');
+  const smoothCoords = useSmoothCoords(hasFix ? coords : null);
 
   const name = place?.name || 'This place';
   const dest = place && place.lng !== null && place.lng !== undefined && place.lng !== '' && place.lat !== null && place.lat !== undefined && place.lat !== '' && Number.isFinite(Number(place.lng)) && Number.isFinite(Number(place.lat))
@@ -123,9 +163,9 @@ export default function RouteSheet({ place, coords, hasFix = true, requestFix, o
     [route],
   );
   const preview = useMemo(() => (route && !nav ? overviewCam : null), [route, nav, overviewCam]);
-  const heading = useMemo(
-    () => (route?.coordinates?.length && coords ? routeHeading(route.coordinates, coords) : 0),
-    [route, coords?.lng, coords?.lat], // eslint-disable-line react-hooks/exhaustive-deps
+  const routeLine = useMemo(
+    () => (route?.coordinates?.length ? remainingRoute(route.coordinates, hasFix ? smoothCoords : null) : []),
+    [route, hasFix, smoothCoords?.lng, smoothCoords?.lat], // eslint-disable-line react-hooks/exhaustive-deps
   );
 
   const reroutingRef = useRef(false);
@@ -195,16 +235,23 @@ export default function RouteSheet({ place, coords, hasFix = true, requestFix, o
     } catch { /* speech synthesis unavailable */ }
   }, [voiceOn, nav?.arrived, nav?.nextStepIndex, nav?.nextInstruction, nav?.toStepM, name]);
 
+  const camCoords = smoothCoords || coords;
   const baseCamera = nav
-    ? { center: [coords.lng, coords.lat], zoom: NAV_ZOOM }
+    ? { center: [camCoords.lng, camCoords.lat], zoom: NAV_ZOOM, ...(cameraEase ? { ease: true } : {}) }
     : preview
       || (dest ? { center: [dest.lng, dest.lat], zoom: PLACE_ZOOM } : null)
-      || (coords ? { center: [coords.lng, coords.lat], zoom: PLACE_ZOOM } : null);
+      || (camCoords ? { center: [camCoords.lng, camCoords.lat], zoom: PLACE_ZOOM } : null);
   const activeViewport = overview && overviewCam
-    ? overviewCam
+    ? { ...overviewCam, ease: true }
     : following
       ? baseCamera
       : undefined;
+
+  useEffect(() => {
+    if (!cameraEase) return undefined;
+    const t = setTimeout(() => setCameraEase(false), 460);
+    return () => clearTimeout(t);
+  }, [cameraEase]);
 
   const steps = route ? (nav ? route.steps.slice(nav.stepIndex) : route.steps) : [];
   const thenStep = nav && !nav.arrived && !rerouting && route?.steps?.[nav.nextStepIndex + 1]
@@ -234,7 +281,7 @@ export default function RouteSheet({ place, coords, hasFix = true, requestFix, o
             theme="light"
             viewport={activeViewport}
             onViewportChange={() => {}}
-            onUserPan={() => { setFollowing(false); setOverview(false); }}
+            onUserPan={() => { setCameraEase(false); setFollowing(false); setOverview(false); }}
             className="absolute inset-0"
             attributionControl={{ compact: true }}
           >
@@ -242,31 +289,24 @@ export default function RouteSheet({ place, coords, hasFix = true, requestFix, o
               <>
                 <MapRoute
                   id="lakbai-route-casing"
-                  coordinates={route.coordinates}
-                  color="#0F53B8"
+                  coordinates={routeLine}
+                  color="#0B47A1"
                   width={10}
-                  opacity={0.88}
+                  opacity={1}
                 />
                 <MapRoute
                   id="lakbai-directions"
-                  coordinates={route.coordinates}
+                  coordinates={routeLine}
                   color="#1A73E8"
                   width={6}
                   opacity={1}
                 />
               </>
             )}
-            {hasFix && coords && (
-              <MapMarker longitude={coords.lng} latitude={coords.lat}>
+            {hasFix && smoothCoords && (
+              <MapMarker longitude={smoothCoords.lng} latitude={smoothCoords.lat}>
                 <MarkerContent>
-                  <span className="route-puck-wrap" aria-label="Your location">
-                    <span className="route-puck-cone" style={{ transform: `rotate(${heading}deg)` }}/>
-                    <span className="route-puck">
-                      <svg viewBox="0 0 24 24" width="16" height="16" style={{ transform: `rotate(${heading}deg)` }} aria-hidden="true">
-                        <path d="M12 2L4.5 20.29l.71.71L12 18l6.79 3 .71-.71z" fill="#1A73E8"/>
-                      </svg>
-                    </span>
-                  </span>
+                  <span className="route-puck" aria-label="Your location"/>
                 </MarkerContent>
               </MapMarker>
             )}
@@ -340,7 +380,7 @@ export default function RouteSheet({ place, coords, hasFix = true, requestFix, o
             className="nav-recenter"
             data-testid="nav-recenter"
             aria-label="Recenter on my location"
-            onClick={() => { setOverview(false); setFollowing(true); }}
+            onClick={() => { setCameraEase(true); setOverview(false); setFollowing(true); }}
           >
             <Navigation size={14}/> Re-center
           </button>
@@ -365,8 +405,8 @@ export default function RouteSheet({ place, coords, hasFix = true, requestFix, o
               aria-label={overview ? 'Return to turn-by-turn' : 'Route overview'}
               aria-pressed={overview}
               onClick={() => {
-                if (overview) { setOverview(false); setFollowing(true); }
-                else { setOverview(true); setFollowing(false); setStepsOpen(false); }
+                if (overview) { setCameraEase(true); setOverview(false); setFollowing(true); }
+                else { setCameraEase(false); setOverview(true); setFollowing(false); setStepsOpen(false); }
               }}
             >
               <RouteIcon size={19}/>

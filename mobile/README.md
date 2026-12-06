@@ -95,9 +95,9 @@ Bump both `versionCode` / `versionName` in
 
 | | |
 |---|---|
-| Version | 1.4.9 (versionCode 16) — supplied beaches glyph on the map's beach pins and Beaches filter, auto-growing textboxes shrink back when cleared, no focus colour change on text fields, auto-growing chat composer (wraps, no side scroll), "Ask LakbAI" pre-fills a prompt about the place, accurate popup road distance, refreshed icons |
-| Size | 5,039,842 bytes |
-| SHA-256 | `D94C093058D297DB0BAB9A34DA170D0BA079A573F0D110A58B578624A98646D9` |
+| Version | 1.5.0 (versionCode 17) — navigation polish (route line trims behind you, dot-only GPS pin, 60fps smooth motion, "Then" label fix), beaches glyph on the map, auto-growing textboxes that shrink back, no focus colour change on text fields, auto-growing chat composer, "Ask LakbAI" pre-fills a prompt about the place, accurate popup road distance, refreshed icons |
+| Size | 5,040,166 bytes |
+| SHA-256 | `B6CF033A3316DF2B2A3335D29DDA460780341754BFA4F9D7DCCD3C7451A2308B` |
 | Signer | `CN=LakbAI, O=LakbAI, L=Lingayen, ST=Pangasinan, C=PH` |
 
 The same file is served at `client/public/LakbAI.apk` and downloaded from the

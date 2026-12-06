@@ -36,16 +36,83 @@ function projectOnSegment(p, a, b){
 
 /** Shortest distance from the fix to the polyline, plus where along it we are. */
 function locate(coordinates, here){
-  let best = { offM: Infinity, atM: 0 };
+  let best = { offM: Infinity, atM: 0, segIdx: 0, segT: 0 };
   let travelled = 0;
   for (let i = 0; i < coordinates.length - 1; i++){
     const a = coordinates[i], b = coordinates[i + 1];
     const segM = metres(a, b);
     const { t, offM } = projectOnSegment([here.lng, here.lat], a, b);
-    if (offM < best.offM) best = { offM, atM: travelled + segM * t };
+    if (offM < best.offM) best = { offM, atM: travelled + segM * t, segIdx: i, segT: t };
     travelled += segM;
   }
   return { ...best, totalM: travelled };
+}
+
+/**
+ * Trim the passed portion of the route behind `here` so only the path ahead
+ * stays drawn on screen. Starts at the projected point on the nearest segment.
+ */
+export function remainingRoute(coordinates, here){
+  if (!Array.isArray(coordinates) || coordinates.length < 2) return Array.isArray(coordinates) ? coordinates : [];
+  if (!here || !validCoord(here.lng) || !validCoord(here.lat)) return coordinates;
+
+  const { segIdx, segT } = locate(coordinates, { lng: Number(here.lng), lat: Number(here.lat) });
+  if (segIdx === 0 && segT <= 1e-9) return coordinates;
+
+  const a = coordinates[segIdx];
+  const b = coordinates[segIdx + 1];
+  const proj = [
+    a[0] + (b[0] - a[0]) * segT,
+    a[1] + (b[1] - a[1]) * segT,
+  ];
+  const tail = coordinates.slice(segIdx + 1);
+  if (segT >= 1 - 1e-9 && tail.length >= 2) return tail;
+  return [proj, ...tail];
+}
+
+const CORNER_ZONE_M = 25;
+
+function segBearing(a, b){
+  const dlng = (b[0] - a[0]) * Math.cos(((a[1] + b[1]) / 2) * (Math.PI / 180));
+  const dlat = b[1] - a[1];
+  if (dlng === 0 && dlat === 0) return 0;
+  return ((Math.atan2(dlng, dlat) * 180) / Math.PI + 360) % 360;
+}
+
+function shortestDeg(from, to){
+  return (((to - from) % 360) + 540) % 360 - 180;
+}
+
+/**
+ * Heading-up compass bearing (deg clockwise from north) at `here` along the
+ * route, smoothly blended across corners so the map rotates naturally.
+ */
+export function routeBearing(coordinates, here){
+  if (!Array.isArray(coordinates) || coordinates.length < 2) return 0;
+  if (!here || !validCoord(here.lng) || !validCoord(here.lat)) return segBearing(coordinates[0], coordinates[1]);
+
+  const { segIdx, segT } = locate(coordinates, { lng: Number(here.lng), lat: Number(here.lat) });
+  const a = coordinates[segIdx];
+  const b = coordinates[segIdx + 1];
+  const len = metres(a, b);
+  let angle = segBearing(a, b);
+
+  if (len > 0){
+    const intoM = len * segT;
+    const remM = len * (1 - segT);
+    if (segIdx < coordinates.length - 2 && remM < CORNER_ZONE_M){
+      const blend = 1 - remM / CORNER_ZONE_M;
+      const ease = blend * blend * (3 - 2 * blend) * 0.5;
+      angle += shortestDeg(angle, segBearing(b, coordinates[segIdx + 2])) * ease;
+    } else if (segIdx > 0 && intoM < CORNER_ZONE_M){
+      const prevAngle = segBearing(coordinates[segIdx - 1], a);
+      const blend = intoM / CORNER_ZONE_M;
+      const ease = 0.5 + blend * blend * (3 - 2 * blend) * 0.5;
+      angle = prevAngle + shortestDeg(prevAngle, angle) * ease;
+    }
+  }
+
+  return ((angle % 360) + 360) % 360;
 }
 
 /**
