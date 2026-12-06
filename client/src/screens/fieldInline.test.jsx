@@ -75,8 +75,20 @@ describe('focus is quiet', () => {
     for (const rule of focusRules) expect(rule).not.toContain('var(--primary)');
   });
 
-  it('the field shell shows focus by darkening its own border', () => {
-    expect(read('src/index.css')).toMatch(/\.field:focus-within\{[^}]*border-color:/);
+  it('no focus rule adds a brand-blue glow', () => {
+    const focusRules = read('src/index.css').split('}').filter(r => /:focus/.test(r));
+    for (const rule of focusRules) expect(rule).not.toContain('rgba(0,102,255');
+  });
+
+  it('no textbox shell shifts colour when focus lands in it', () => {
+    const css = read('src/index.css');
+    for (const cls of ['.field', '.search-pill', '.composer-pill', '.town-sheet-search']) {
+      const rule = css.match(new RegExp(cls.replace('.', '\\.') + ':focus-within\\{([^}]*)\\}'));
+      expect(rule, `${cls}:focus-within missing`).not.toBeNull();
+      expect(rule[1]).not.toContain('border-color');
+      expect(rule[1]).not.toContain('box-shadow');
+      expect(rule[1]).not.toContain('background');
+    }
   });
 
   it('the in-field icon has no button chrome of its own', () => {
