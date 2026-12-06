@@ -549,9 +549,9 @@ li{margin:6px 0}
 
 .chat-show-more{display:flex;align-items:center;justify-content:center;gap:4px;width:100%;margin-top:6px;padding:8px;border:none;background:none;color:var(--primary);font-size:12.5px;font-weight:600}
 .composer{position:relative;z-index:25;padding:8px 16px calc(84px + var(--safe-bottom));background:linear-gradient(to bottom,rgba(255,255,255,0),#fff 38%)}
-.composer-pill{display:flex;align-items:center;gap:4px;background:#fff;border:1px solid #E7EDF6;border-radius:999px;padding:5px 5px 5px 6px;box-shadow:0 10px 26px -18px rgba(15,23,42,.55)}
+.composer-pill{display:flex;align-items:flex-end;gap:4px;background:#fff;border:1px solid #E7EDF6;border-radius:22px;padding:5px 5px 5px 6px;box-shadow:0 10px 26px -18px rgba(15,23,42,.55)}
 .composer-pill:focus-within{border-color:#CBD5E1;outline:none}
-.composer-pill .c-input{flex:1;min-width:0;border:none;background:none;padding:8px 2px;font-size:13.5px;border-radius:0}
+.composer-pill .c-input{flex:1;min-width:0;border:none;background:none;padding:8px 2px;font-size:13.5px;border-radius:0;resize:none!important;line-height:1.45;max-height:120px;overflow-y:auto;overflow-x:hidden;overflow-wrap:anywhere}
 .composer-pill .c-input:focus,.composer-pill .c-input:focus-visible{outline:none}
 .c-icon{width:34px;height:34px;min-width:34px;border:none;background:none;color:#64748B;border-radius:50%;display:grid;place-items:center;padding:0}
 .c-icon:hover{background:#F1F5F9;color:var(--primary)}

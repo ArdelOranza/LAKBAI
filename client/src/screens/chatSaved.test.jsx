@@ -48,7 +48,7 @@ async function renderChat(setTab){
 
 async function ask(container){
   const input = container.querySelector('[data-testid="chat-input"]');
-  const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
+  const setter = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value').set;
   await React.act(async () => {
     setter.call(input, 'beach please');
     input.dispatchEvent(new window.Event('input', { bubbles: true }));

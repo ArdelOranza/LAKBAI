@@ -99,7 +99,7 @@ describe('ChatTab persistence', () => {
     const { container, root } = await renderChat();
 
     const input = container.querySelector('[data-testid="chat-input"]');
-    const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
+    const setter = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value').set;
     await React.act(async () => {
       setter.call(input, 'Hello LakbAI');
       input.dispatchEvent(new window.Event('input', { bubbles: true }));

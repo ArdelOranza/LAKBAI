@@ -290,6 +290,18 @@ export default function ChatTab({ user, coords, hasFix = true, push, setTab, sho
     onAskUsed?.();
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // The composer grows with the message so a long question is never hidden
+  // behind a one-line box, then scrolls once it hits the cap. It wraps and
+  // pins overflow-x shut, so a long line never scrolls sideways.
+  useEffect(() => {
+    const el = inputRef.current;
+    if (!el) return;
+    const content = el.scrollHeight || 0;
+    el.style.height = Math.min(120, Math.max(38, content)) + 'px';
+    el.style.overflowY = content > 120 ? 'auto' : 'hidden';
+    el.style.overflowX = 'hidden';
+  }, [input]);
+
   // Abort any in-flight request or speech recognition on unmount.
   useEffect(() => () => {
     abortRef.current?.abort(new Error('unmounted'));
@@ -834,16 +846,18 @@ export default function ChatTab({ user, coords, hasFix = true, push, setTab, sho
             >
               <Plus size={18}/>
             </button>
-            <input
+            <textarea
               ref={inputRef}
               data-testid="chat-input"
               aria-label="Ask a follow up question"
               value={input}
               onChange={e => setInput(e.target.value)}
               maxLength={MAX_MESSAGE}
-              onKeyDown={e => { if (e.key === 'Enter') send(); }}
+              onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } }}
               placeholder="Ask a follow up question..."
+              rows={1}
               className="c-input"
+              style={{ resize:'none' }}
             />
             <button
               type="button"
