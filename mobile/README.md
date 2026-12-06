@@ -95,9 +95,9 @@ Bump both `versionCode` / `versionName` in
 
 | | |
 |---|---|
-| Version | 1.4.4 (versionCode 11) — accurate road distance in the place popup, refreshed category and bottom-nav icons |
-| Size | 5,039,702 bytes |
-| SHA-256 | `66A913BE2560FE3990A1D8E325D5B117624651C782C3D9D3F9AC157B932E2600` |
+| Version | 1.4.5 (versionCode 12) — "Ask LakbAI" pre-fills a prompt about the place, accurate popup road distance, refreshed icons |
+| Size | 5,039,866 bytes |
+| SHA-256 | `6C3C43908A02025690DF9ACECE0F3578E41FBBE189B42D6B99454E38525CC6EE` |
 | Signer | `CN=LakbAI, O=LakbAI, L=Lingayen, ST=Pangasinan, C=PH` |
 
 The same file is served at `client/public/LakbAI.apk` and downloaded from the

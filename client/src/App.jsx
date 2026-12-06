@@ -34,6 +34,7 @@ import MyReviews from './screens/MyReviews.jsx';
 import MySubmissions from './screens/MySubmissions.jsx';
 import ItineraryView from './screens/ItineraryView.jsx';
 import RouteSheet from './screens/RouteSheet.jsx';
+import { askPrompt } from './askPrompt.js';
 
 // DEMO LOCATION: with no GPS fix yet, the app pretends the traveller is in
 // Urdaneta City so the map, distances and nearby results have a real anchor.
@@ -97,6 +98,9 @@ function Shell(){
   const [refreshKey, setRefreshKey] = useState(0);
   // Subtle directional motion hint for screen transitions ('tab' | 'push' | 'pop' | 'refresh').
   const [navMotion, setNavMotion] = useState('tab');
+  // A draft handed to the Chat tab by a place's "Ask LakbAI" button. Consumed
+  // (cleared) by ChatTab once it has filled the box.
+  const [chatAsk, setChatAsk] = useState(null);
   const openDirections = place => { if (place) setRoutePlace(place); };
   const push = view => { setNavMotion('push'); setStack(s => [...s, view]); };
   const pop = () => { setNavMotion('pop'); setStack(s => s.slice(0, -1)); };
@@ -257,7 +261,7 @@ function Shell(){
   // Every screen render (loading, recovery, auth gates, tabs, stacked screens)
   // goes through this guard: one bad screen must degrade to a fallback for that
   // screen only, never a dead app shell.
-  const reset = () => { setStack([]); setTab('home'); setPrefsStage(false); setAuthStage(null); setRoutePlace(null); };
+  const reset = () => { setStack([]); setTab('home'); setPrefsStage(false); setAuthStage(null); setRoutePlace(null); setChatAsk(null); };
   // Changing tab/stack/refresh retries a screen that had crashed. The key
   // remounts a boundary whose subtree identity changed (e.g. the route sheet).
   const resetKey = `${tab}:${stack.length}:${stack[stack.length - 1]?.name || ''}:${refreshKey}`;
@@ -347,6 +351,13 @@ function Shell(){
   // open is invisible (stuck on the old detail). Screens call setTab directly,
   // so route every tab change through this wrapper.
   const switchTab = t => { setNavMotion('tab'); setStack([]); setTab(t); };
+  // "Ask LakbAI" on a place: open the Chat tab with a draft about that place.
+  const askLakbAI = spot => {
+    const draft = askPrompt(spot);
+    if (!draft) return;
+    setChatAsk(draft);
+    switchTab('chat');
+  };
   // Logout must drop all navigation state, or the next user sees the previous
   // user's detail/plan screens and stale prefs.
   const doSignOut = async () => {
@@ -355,11 +366,11 @@ function Shell(){
     clearHomeCache(user);
     clearLocalPlans?.(user);
     sessionClear?.();
-    setStack([]); setTab('home'); setPrefsStage(false); setRoutePlace(null); setAuthStage(null); setAuthNotice(null);
+    setStack([]); setTab('home'); setPrefsStage(false); setRoutePlace(null); setAuthStage(null); setAuthNotice(null); setChatAsk(null);
   };
   const top = stack[stack.length - 1];
   const hasFix = !(coords.lng === FALLBACK_CENTER.lng && coords.lat === FALLBACK_CENTER.lat);
-  const screenProps = { coords, hasFix, push, pop, showToast, setTab: switchTab, user, signOut: doSignOut, openDirections, requestFix };
+  const screenProps = { coords, hasFix, push, pop, showToast, setTab: switchTab, user, signOut: doSignOut, openDirections, requestFix, askLakbAI };
   let body;
   if (top?.name === 'search') body = <SearchResults query={top.query} {...screenProps}/>;
   else if (top?.name === 'browse') body = <Browse kind={top.kind} {...screenProps}/>;
@@ -374,7 +385,7 @@ function Shell(){
   else if (top?.name === 'itinerary') body = <ItineraryView plan={top.plan} {...screenProps}/>;
   else if (tab === 'home') body = <HomeTab {...screenProps}/>;
   else if (tab === 'map') body = <MapTab {...screenProps}/>;
-  else if (tab === 'chat') body = <ChatTab {...screenProps}/>;
+  else if (tab === 'chat') body = <ChatTab {...screenProps} ask={chatAsk} onAskUsed={() => setChatAsk(null)} />;
   else if (tab === 'saved') body = <SavedTab {...screenProps}/>;
   else body = <ProfileTab {...screenProps}/>;
 

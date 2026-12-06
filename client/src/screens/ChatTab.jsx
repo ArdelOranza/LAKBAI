@@ -222,7 +222,7 @@ function ChatRow({ card, coords, hasFix = true, user, push, showToast, saved, on
   );
 }
 
-export default function ChatTab({ user, coords, hasFix = true, push, setTab, showToast, openDirections }){
+export default function ChatTab({ user, coords, hasFix = true, push, setTab, showToast, openDirections, ask, onAskUsed }){
   // Paint the saved conversation from the local mirror on the first frame.
   // Supabase is a background sync, never a gate: waiting on it made the thread
   // disappear into the welcome card on every tab switch / reload.
@@ -239,7 +239,8 @@ export default function ChatTab({ user, coords, hasFix = true, push, setTab, sho
     };
   });
   const [msgs, setMsgs] = useState(() => withWelcome(initial.latest?.messages));
-  const [input, setInput] = useState('');
+  // A draft handed over from a place ("Ask LakbAI") seeds the box at mount.
+  const [input, setInput] = useState(() => (ask ? clampMessage(ask) : ''));
   const [busy, setBusy] = useState(false);
   const [spots, setSpots] = useState([]);
   const [savedIds, setSavedIds] = useState(() => new Set());
@@ -280,6 +281,14 @@ export default function ChatTab({ user, coords, hasFix = true, push, setTab, sho
     if (el && nearBottomRef.current) el.scrollTop = el.scrollHeight;
   }, [msgs, busy]);
   useEffect(() => { fetchSpots().then(setSpots).catch(() => {}); }, []);
+
+  // Focus the handed-over draft (seeded as initial input above) and consume it
+  // once so returning to Chat later starts empty.
+  useEffect(() => {
+    if (!ask) return;
+    inputRef.current?.focus();
+    onAskUsed?.();
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Abort any in-flight request or speech recognition on unmount.
   useEffect(() => () => {

@@ -30,7 +30,7 @@ function validCoord(v){
   return v !== null && v !== '' && v !== undefined && Number.isFinite(Number(v));
 }
 
-export default function SpotPopup({ spot, coords, pop, push, showToast, user, setTab, openDirections }){
+export default function SpotPopup({ spot, coords, pop, push, showToast, user, setTab, openDirections, askLakbAI }){
   const { user: authUser } = useAuth();
   const u = user || authUser;
   const [slide, setSlide] = useState(0);
@@ -279,7 +279,7 @@ export default function SpotPopup({ spot, coords, pop, push, showToast, user, se
               <button
                 className="secondary-btn"
                 data-testid="spot-ask"
-                onClick={() => { pop(); setTab && setTab('chat'); }}
+                onClick={() => { pop(); if (askLakbAI) askLakbAI(spot); else setTab && setTab('chat'); }}
               >
                 Ask LakbAI
               </button>

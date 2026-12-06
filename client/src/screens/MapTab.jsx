@@ -149,7 +149,7 @@ function declutterPins(root){
 }
 
 
-export default function MapTab({ coords, push, showToast, user, setTab, openDirections, requestFix }){
+export default function MapTab({ coords, push, showToast, user, setTab, openDirections, requestFix, askLakbAI }){
   const [radius, setRadius] = useState(5);
   const [filter, setFilter] = useState('All');
   // The one shared catalogue (curated + community + dataset), not a per-query
@@ -517,7 +517,7 @@ export default function MapTab({ coords, push, showToast, user, setTab, openDire
         <MapPinPlus size={22}/>
       </button>
 
-      {selectedSpot && <SpotPopup key={selectedSpot.id} spot={selectedSpot} coords={coords} pop={() => setSelectedSpot(null)} push={push} setTab={setTab} showToast={showToast} user={user} openDirections={openDirections} />}
+      {selectedSpot && <SpotPopup key={selectedSpot.id} spot={selectedSpot} coords={coords} pop={() => setSelectedSpot(null)} push={push} setTab={setTab} showToast={showToast} user={user} openDirections={openDirections} askLakbAI={askLakbAI} />}
       {addOpen && <AddPlace coords={coords} hasFix={hasFix} requestFix={requestFix} pop={() => setAddOpen(false)} showToast={showToast} user={user} />}
     </div>
   );
