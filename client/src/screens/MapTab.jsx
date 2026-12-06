@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Search, Umbrella, UtensilsCrossed, Coffee, MapPin, LocateFixed, BedDouble, MapPinPlus, Church, Shapes, Landmark, Trees, ShoppingBag, Mountain, Building2, Droplets } from 'lucide-react';
+import { Search, UtensilsCrossed, Coffee, MapPin, LocateFixed, BedDouble, MapPinPlus, Church, Shapes, Landmark, Trees, ShoppingBag, Mountain, Building2, Droplets } from 'lucide-react';
+import { HomeBeaches } from '../icons.jsx';
 import { mapMatches } from '../filters.js';
 import { kindsOf } from '../kinds.js';
 import { PIN_DETAIL_ZOOM, pinTier, densityFor } from '../mapDensity.js';
@@ -22,7 +23,7 @@ const FILTERS = [
   ['All', MapPin],
   ['Hotels', BedDouble],
   ['Restaurants', UtensilsCrossed],
-  ['Beaches', Umbrella],
+  ['Beaches', HomeBeaches],
   ['Churches', Church],
   ['Others', Shapes],
 ];
@@ -38,7 +39,7 @@ function shortName(name){
 // category badge with a white glyph, like the POI badges in Google Maps.
 // Far pins are untouched — they stay teardrop dots.
 const ICONS = {
-  beach: Umbrella, food: UtensilsCrossed, cafe: Coffee, hotel: BedDouble,
+  beach: HomeBeaches, food: UtensilsCrossed, cafe: Coffee, hotel: BedDouble,
   church: Church, museum: Landmark, park: Trees, shopping: ShoppingBag,
   nature: Mountain, water: Droplets, civic: Building2, other: MapPin,
 };
