@@ -95,9 +95,9 @@ Bump both `versionCode` / `versionName` in
 
 | | |
 |---|---|
-| Version | 1.4.2 (versionCode 9) — experimental branch build |
-| Size | 5,037,042 bytes |
-| SHA-256 | `4E3A54A9F93E34814085364D5232FFBB2FB80F546B585525948FBD77734B0C5E` |
+| Version | 1.4.3 (versionCode 10) — long-text wrap fix + themed directions |
+| Size | 5,037,082 bytes |
+| SHA-256 | `6B4EC3CC264657653029EC6517021B89495FADE9A1CF4CD0AC91FE340003B58D` |
 | Signer | `CN=LakbAI, O=LakbAI, L=Lingayen, ST=Pangasinan, C=PH` |
 
 The same file is served at `client/public/LakbAI.apk` and downloaded from the

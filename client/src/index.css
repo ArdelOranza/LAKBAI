@@ -65,6 +65,13 @@ body{margin:0;background:#F8FAFC;color:var(--ink);font-family:var(--font-sans,'I
 button,a,[role="button"],.tabbar,.chip{touch-action:manipulation}
 #root{max-width:430px;margin:0 auto;height:100dvh;padding-top:var(--safe-top);overflow:hidden;background:var(--bg);display:flex;flex-direction:column;position:relative;scrollbar-width:none;-ms-overflow-style:none}
 #root ::-webkit-scrollbar{width:0;height:0;display:none}
+/* An unbroken string (a pasted "gggggg…", a hashtag, a long URL) must never
+   stretch a card past the 430px column and clip. 41c1474 fixed this for the
+   review cards; overflow-wrap inherits, so declaring it once on the app root
+   extends the same guard to *every* card. Cards that opt into single-line
+   truncation (white-space:nowrap + text-overflow:ellipsis) are unaffected:
+   nowrap still wins, so their ellipsis is preserved. */
+#root{overflow-wrap:anywhere;word-break:break-word}
 h1{font-family:var(--font-display);font-size:27px;font-weight:700;letter-spacing:-.025em!important;line-height:1.12;margin:16px 0 4px;text-wrap:balance}
 h2{font-size:21px;font-weight:650;letter-spacing:-.02em;line-height:1.22;margin:16px 0 8px;text-wrap:balance}
 h3{font-size:17.5px;font-weight:600;letter-spacing:-.015em;line-height:1.3;margin:12px 0 4px}
@@ -704,15 +711,15 @@ li{margin:6px 0}
 .nav-map{position:relative;flex:1 1 auto;min-height:200px;background:#E6ECF2}
 .nav-top{position:absolute;top:12px;left:12px;right:12px;z-index:4;pointer-events:none;animation:nav-enter .22s var(--ease-out) both}
 @keyframes nav-enter{from{opacity:0;transform:translateY(-6px)}to{opacity:1;transform:none}}
-.nav-card{pointer-events:auto;position:relative;overflow:hidden;background:#0F6B3A;color:#fff;border-radius:20px;box-shadow:0 14px 32px -10px rgba(15,23,42,.38),0 2px 6px rgba(15,23,42,.12);transition:background-color .22s var(--ease-out)}
+.nav-card{pointer-events:auto;position:relative;overflow:hidden;background:var(--primary);color:#fff;border-radius:20px;box-shadow:0 14px 32px -10px rgba(15,23,42,.38),0 2px 6px rgba(15,23,42,.12);transition:background-color .22s var(--ease-out)}
 .nav-card.is-rerouting{background:#334155}
-.nav-card.is-done{background:#0F6B3A}
+.nav-card.is-done{background:var(--primary)}
 .nav-card-main{display:flex;align-items:center;gap:14px;padding:15px 16px}
 .nav-card-ico{flex:0 0 36px;width:36px;height:36px;display:grid;place-items:center;color:#fff}
 .nav-card-text{min-width:0;flex:1;display:flex;flex-direction:column;gap:2px}
 .nav-card-dist{font-size:20px;font-weight:800;letter-spacing:-.03em;line-height:1.1;font-variant-numeric:tabular-nums;color:#fff}
 .nav-card-text b{font-size:15px;line-height:1.25;font-weight:600;letter-spacing:-.015em;color:rgba(255,255,255,.94);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
-.nav-then-strip{display:flex;align-items:center;gap:8px;background:#0B542D;border-top:1px solid rgba(255,255,255,.1);padding:8px 16px;font-size:12px;font-weight:600;color:rgba(255,255,255,.92)}
+.nav-then-strip{display:flex;align-items:center;gap:8px;background:var(--primary-strong);border-top:1px solid rgba(255,255,255,.1);padding:8px 16px;font-size:12px;font-weight:600;color:rgba(255,255,255,.92)}
 .nav-then-tag{opacity:.68;font-weight:500}
 .nav-then-txt{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .nav-reroute-bar{position:absolute;left:0;right:0;bottom:0;height:3px;background:rgba(255,255,255,.15);overflow:hidden}
@@ -740,11 +747,11 @@ li{margin:6px 0}
 .nav-circle-btn.is-on{background:#EFF6FF;color:#1A73E8}
 .nav-eta{display:flex;flex-direction:column;align-items:center;text-align:center;gap:2px;min-width:0}
 .nav-eta b{font-size:23px;line-height:1.1;letter-spacing:-.035em;font-weight:800;color:var(--ink);font-variant-numeric:tabular-nums}
-.nav-eta b.is-live{color:#15803D}
+.nav-eta b.is-live{color:var(--primary)}
 .nav-eta span{font-size:12.5px;font-weight:500;color:var(--muted-ink);font-variant-numeric:tabular-nums;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%}
 .nav-trip-bar{margin:11px 6px 0;height:3px;border-radius:999px;background:#EEF2F6;overflow:hidden}
 .nav-trip-fill{height:100%;border-radius:999px;background:#1A73E8;transition:width .35s var(--ease-out),background-color .22s ease}
-.nav-trip-fill.is-done{background:#15803D}
+.nav-trip-fill.is-done{background:var(--primary)}
 .nav-state-box{padding:4px 4px 2px;text-align:center}
 .nav-copy{margin:10px 0 2px;font-size:13px;line-height:1.5;color:var(--muted-ink);text-align:center}
 .nav-link{margin-top:8px;padding:6px 14px;border:none;background:#EFF6FF;color:var(--primary);font-weight:650;font-size:13px;border-radius:999px}
