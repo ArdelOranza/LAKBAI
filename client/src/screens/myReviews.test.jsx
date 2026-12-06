@@ -78,3 +78,27 @@ describe('MyReviews delete flow', () => {
     await h.unmount();
   });
 });
+
+describe('MyReviews long text', () => {
+  it('wraps an unbroken review instead of clipping it', async () => {
+    const long = 'sad' + 'd'.repeat(180);
+    const { listMyReviews } = await import('../store.js');
+    listMyReviews.mockResolvedValueOnce([
+      { id: 'r9', place_name: 'Bolo Beach', score: 5, text: long, created_at: '2026-12-06' },
+    ]);
+    const h = await mount();
+    const p = Array.from(h.container.querySelectorAll('p')).find(el => el.textContent === long);
+    expect(p, 'review text rendered').toBeTruthy();
+    expect(p.style.overflowWrap).toBe('anywhere');
+    await h.unmount();
+  });
+
+  it('the edit box wraps its text and cannot be dragged taller', async () => {
+    const h = await mount();
+    await h.click('[data-testid="edit-review"]');
+    const box = h.container.querySelector('[data-testid="edit-text"]');
+    expect(box.className).toContain('review-input');
+    expect(box.style.overflowWrap).toBe('anywhere');
+    await h.unmount();
+  });
+});

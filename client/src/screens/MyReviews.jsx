@@ -94,7 +94,7 @@ export default function MyReviews({ pop, showToast }){
                     <select data-testid="edit-score" value={draft.score} disabled={busyId === r.id} onChange={e => setDraft(d => ({ ...d, score:Number(e.target.value) }))} style={{ width:110, padding:'8px 10px' }}>
                       {[5, 4, 3, 2, 1].map(n => <option key={n} value={n}>{n} ★</option>)}
                     </select>
-                    <textarea data-testid="edit-text" rows={2} value={draft.text} disabled={busyId === r.id} onChange={e => setDraft(d => ({ ...d, text:e.target.value }))} style={{ marginTop:8 }}/>
+                    <textarea data-testid="edit-text" className="review-input" rows={3} value={draft.text} disabled={busyId === r.id} onChange={e => setDraft(d => ({ ...d, text:e.target.value }))} style={{ marginTop:8, resize:'none', overflowWrap:'anywhere', wordBreak:'break-word' }}/>
                     <div style={{ display:'flex', gap:8, marginTop:8 }}>
                       <button data-testid="save-review" className="primary-btn" disabled={busyId === r.id} style={{ minHeight:38, fontSize:13, width:'auto', padding:'0 18px', opacity:busyId === r.id ? .65 : 1 }} onClick={() => saveEdit(r.id)}>{busyId === r.id ? 'Saving...' : 'Save'}</button>
                       <button className="chip" disabled={busyId === r.id} style={{ fontSize:12, padding:'8px 14px' }} onClick={() => setEditing(null)}>Cancel</button>
@@ -103,7 +103,7 @@ export default function MyReviews({ pop, showToast }){
                 ) : (
                   <>
                     <div style={{ marginTop:3 }}><Stars score={r.score}/></div>
-                    {r.text && <p style={{ fontSize:12.5, margin:'5px 0 0', color:'var(--ink)', lineHeight:1.5 }}>{r.text}</p>}
+                    {r.text && <p style={{ fontSize:12.5, margin:'5px 0 0', color:'var(--ink)', lineHeight:1.5, overflowWrap:'anywhere', wordBreak:'break-word' }}>{r.text}</p>}
                     <div style={{ display:'flex', justifyContent:'flex-end', gap:10, marginTop:8 }}>
                       <button data-testid="edit-review" disabled={busyId === r.id} onClick={() => startEdit(r)} style={{ background:'none', border:'none', padding:0, fontSize:11.5, color:'var(--muted-ink)', display:'inline-flex', alignItems:'center', gap:4 }}><Pencil size={12}/> Edit</button>
                       <span style={{ color:'#CBD5E1' }}>|</span>

@@ -101,6 +101,10 @@ button:disabled{opacity:.55;cursor:not-allowed}
 }
 input,select,textarea{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--border);border-radius:14px;padding:12px 14px;width:100%;transition:border-color 160ms ease,box-shadow 180ms ease}
 textarea{resize:none;line-height:1.55}
+/* Review boxes: the height is driven by content (PlaceDetail grows it), never
+   by a corner drag. !important so no stylesheet or inline rule can bring the
+   grip back. */
+.review-input{resize:none!important}
 textarea:focus{border-color:#93C5FD;box-shadow:0 0 0 3px rgba(0,102,255,.08)}
 img{-webkit-user-drag:none;user-drag:none}
 input::placeholder,textarea::placeholder{color:var(--muted-ink)}

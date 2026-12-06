@@ -604,7 +604,7 @@ export default function PlaceDetail({ place, coords, hasFix = true, user, pop, s
                       </span>
                     ) : null}
                   </div>
-                  <p style={{ margin:'8px 0 0', fontSize:12.5, lineHeight:1.55, color:'#475569' }}>{r.text}</p>
+                  <p style={{ margin:'8px 0 0', fontSize:12.5, lineHeight:1.55, color:'#475569', overflowWrap:'anywhere', wordBreak:'break-word' }}>{r.text}</p>
                 </article>
               ))}
             </div>
@@ -678,12 +678,13 @@ export default function PlaceDetail({ place, coords, hasFix = true, user, pop, s
               <textarea
                 data-testid="review-text"
                 ref={reviewBoxRef}
+                className="review-input"
                 rows={3}
                 placeholder="Share a quick tip or what it was like (optional)"
                 value={reviewText}
                 disabled={submittingReview}
                 onChange={e => setReviewText(e.target.value)}
-                style={{ width:'100%', border:'1px solid #E2E8F0', borderRadius:10, padding:'10px 12px', fontSize:12.5, fontFamily:'inherit', lineHeight:1.55, resize:'none', boxSizing:'border-box', minHeight:96, maxHeight:220 }}
+                style={{ width:'100%', border:'1px solid #E2E8F0', borderRadius:10, padding:'10px 12px', fontSize:12.5, fontFamily:'inherit', lineHeight:1.55, resize:'none', boxSizing:'border-box', minHeight:96, maxHeight:220, overflowWrap:'anywhere', wordBreak:'break-word' }}
               />
               <button
                 type="submit"
@@ -710,7 +711,7 @@ export default function PlaceDetail({ place, coords, hasFix = true, user, pop, s
                     {[1,2,3,4,5].map(n => <Star key={n} size={11} fill={n <= r.score ? 'currentColor' : 'none'} strokeWidth={1.8}/>)}
                   </span>
                 </div>
-                {r.text && <p style={{ margin:'8px 0 0', fontSize:12.5, lineHeight:1.55, color:'#475569' }}>{r.text}</p>}
+                {r.text && <p style={{ margin:'8px 0 0', fontSize:12.5, lineHeight:1.55, color:'#475569', overflowWrap:'anywhere', wordBreak:'break-word' }}>{r.text}</p>}
               </article>
             )) : <p style={{ fontSize:12.5, color:'var(--muted-ink)', margin:0 }}>No reviews yet. Be the first to share what it was like.</p>}
           </div>

@@ -3,6 +3,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import React from 'react';
 import { renderToString } from 'react-dom/server';
 import { createRoot } from 'react-dom/client';
+import { readFileSync } from 'node:fs';
 
 vi.mock('../store.js', () => ({
   saveFavorite: vi.fn(async () => ({})),
@@ -78,6 +79,36 @@ describe('PlaceDetail visitor reviews', () => {
   it('omits the section entirely when a place has no visitor reviews', () => {
     expect(render(PLACE)).not.toContain('What visitors say');
   });
+
+  it('wraps an unbroken review instead of letting it run past the card edge', () => {
+    const long = 'sad' + 'd'.repeat(180);
+    const html = render({ ...PLACE, visitorReviews: [{ text: long, source: 'Google Maps' }] });
+    expect(html).toContain(long);
+    expect(html).toContain('overflow-wrap:anywhere');
+  });
+});
+
+describe('PlaceDetail traveller review wrapping', () => {
+  it('wraps a traveller review with a long unbroken string', async () => {
+    const long = 'sad' + 'd'.repeat(180);
+    const store = await import('../store.js');
+    store.listPlaceReviews.mockResolvedValueOnce([
+      { id: 'r1', score: 5, text: long, created_at: '2026-12-06T00:00:00Z' },
+    ]);
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    await React.act(async () => {
+      root.render(
+        <PlaceDetail place={PLACE} coords={{ lng: 120, lat: 16 }} push={() => {}} pop={() => {}} showToast={() => {}} setTab={() => {}} user={{ id: 'u1' }}/>
+      );
+    });
+    const p = Array.from(container.querySelectorAll('p')).find(el => el.textContent === long);
+    expect(p, 'review paragraph rendered').toBeTruthy();
+    expect(p.style.overflowWrap).toBe('anywhere');
+    await React.act(async () => root.unmount());
+    container.remove();
+  });
 });
 
 describe('PlaceDetail review box', () => {
@@ -86,6 +117,12 @@ describe('PlaceDetail review box', () => {
     expect(html).toContain('data-testid="review-text"');
     expect(html).toContain('resize:none');
     expect(html).not.toContain('resize:vertical');
+  });
+
+  it('guards the review textarea against any stylesheet re-adding a grip', () => {
+    expect(render()).toContain('class="review-input"');
+    const css = readFileSync('src/index.css', 'utf8');
+    expect(css).toMatch(/\.review-input\{[^}]*resize:none\s*!important/);
   });
 
   it('grows with the text up to a cap, then scrolls', async () => {
